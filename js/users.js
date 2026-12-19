@@ -1,6 +1,14 @@
 // js/users.js
 import { supabase } from './supabase-client.js';
-import { LOGIN_EMAIL_DOMAIN } from './auth.js';
+
+// Domain email login. SENGAJA tidak diimpor dari js/auth.js: users.js dipakai
+// profile-chip.js yang diimpor auth.js, jadi impor balik ke auth.js membentuk
+// siklus (auth.js -> profile-chip.js -> users.js -> auth.js). Di halaman yang
+// memuat auth.js dengan query versi (index.html ?v=11.161, ubah-password.html
+// ?v=11.81.0), siklus itu membuat instance auth.js kedua (tanpa query) jalan
+// di tengah evaluasi profile-chip.js -> error TDZ "Cannot access 'deps'".
+// Nilai WAJIB sama dengan LOGIN_EMAIL_DOMAIN di js/auth.js.
+const LOGIN_EMAIL_DOMAIN = 'suyuga.local';
 
 // Kolom profil yang dipakai layar Settings (SQL-v11.81 menambah kolom password)
 const USER_COLS_BASE = 'id, email, full_name, role, is_active, created_at';

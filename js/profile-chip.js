@@ -50,8 +50,13 @@ const ROLE_LABEL = {
   superadmin: 'Superadmin'
 };
 
-let deps = null;          // { getAccount, getMyEmailContact, logout }
-let installed = false;
+// v11.176 (suyuga) — pertahanan TDZ: `var` + inisialisasi idempoten (bukan
+// `let ... = ...`). Kalau suatu saat muncul impor melingkar lagi (dulu:
+// users.js -> auth.js), installProfileChip() bisa terpanggil saat badan modul
+// ini BELUM selesai dievaluasi; `let` masih TDZ (ReferenceError "Cannot access
+// 'deps' before initialization"), `var` sudah terinisialisasi sejak linking.
+var deps = deps || null;  // { getAccount, getMyEmailContact, logout }
+var installed = installed || false;
 let overlay = null;
 let busy = false;
 let overflowSebelum = '';
@@ -98,7 +103,7 @@ function fmtWaktu(nilai) {
 // bisa kosong; karena itu dicoba ulang beberapa kali sebelum menyerah.
 const NAMA_COBA = 8;      // 8 x 400ms ≈ 3,2 detik
 const JEDA_NAMA = 400;
-let namaTimer = null;
+var namaTimer = namaTimer || null;   // var: lihat catatan TDZ di atas
 
 async function isiNamaChip(percobaan = 0) {
   const el = document.getElementById('userChipName');
