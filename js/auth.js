@@ -35,11 +35,15 @@ installMobileTableLabels();
 installProfileChip({ getAccount, getMyEmailContact, logout });
 installSearchableSelects();
 
-// Kebijakan password (selaras validasi server di SQL-v11.81)
+// Kebijakan password (selaras validasi server di SQL-v11.81 + SQL-v11.144)
+// v11.176 (suyuga): server menolak password baru > 12 karakter
+// ('Password baru maksimal 12 karakter') -> batas atas WAJIB ada di sini juga,
+// kalau tidak pengguna lolos validasi lokal lalu kena HTTP 400 dari RPC.
 export const PASSWORD_MIN_LENGTH = 10;
+export const PASSWORD_MAX_LENGTH = 12;
 export const PASSWORD_POLICY_HINT =
-  'Minimal 10 karakter, harus memuat huruf dan angka, tidak boleh sama dengan ' +
-  'username atau password lama.';
+  'Minimal 10 karakter, maksimal 12 karakter, harus memuat huruf dan angka, ' +
+  'tidak boleh sama dengan username atau password lama.';
 
 // ============================================================
 // DOMAIN EMAIL LOGIN — Suyuga Accounting
@@ -274,6 +278,9 @@ export async function changePassword(oldPassword, newPassword) {
   if (!oldPassword) throw new Error('Password lama wajib diisi');
   if (String(newPassword || '').length < PASSWORD_MIN_LENGTH) {
     throw new Error(`Password baru minimal ${PASSWORD_MIN_LENGTH} karakter`);
+  }
+  if (String(newPassword || '').length > PASSWORD_MAX_LENGTH) {
+    throw new Error(`Password baru maksimal ${PASSWORD_MAX_LENGTH} karakter`);
   }
 
   const { error } = await supabase.rpc('self_change_password', {

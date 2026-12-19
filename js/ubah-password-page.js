@@ -9,10 +9,11 @@ import {
   changePassword,
   checkSessionState,
   logout,
-  PASSWORD_MIN_LENGTH
-} from './auth.js?v=11.81.0';
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_MAX_LENGTH
+} from './auth.js?v=11.176.0';
 
-const BUILD = 'v11.81.0';
+const BUILD = 'v11.176.0';
 document.body.dataset.build = BUILD;
 
 const $ = (id) => document.getElementById(id);
@@ -55,7 +56,7 @@ function ruleChecks() {
   const conf = confEl.value;
   const uname = String(account?.username || '').toLowerCase();
   return {
-    len: newPw.length >= PASSWORD_MIN_LENGTH,
+    len: newPw.length >= PASSWORD_MIN_LENGTH && newPw.length <= PASSWORD_MAX_LENGTH,
     mix: /[A-Za-z]/.test(newPw) && /[0-9]/.test(newPw),
     diff: newPw !== '' && newPw !== oldPw,
     match: newPw !== '' && newPw === conf,
@@ -74,7 +75,11 @@ function paintRules() {
 function localError() {
   const c = ruleChecks();
   if (!oldEl.value) return 'Password saat ini wajib diisi.';
-  if (!c.len) return `Password baru minimal ${PASSWORD_MIN_LENGTH} karakter.`;
+  if (!c.len) {
+    return newPw.length > PASSWORD_MAX_LENGTH
+      ? `Password baru maksimal ${PASSWORD_MAX_LENGTH} karakter.`
+      : `Password baru minimal ${PASSWORD_MIN_LENGTH} karakter.`;
+  }
   if (!c.mix) return 'Password baru harus memuat huruf dan angka.';
   if (!c.uname) return 'Password baru tidak boleh sama dengan username.';
   if (!c.diff) return 'Password baru tidak boleh sama dengan password lama.';
