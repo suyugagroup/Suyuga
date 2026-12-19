@@ -149,18 +149,40 @@
       vertical-align: top;
     }
     .items-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .items-table td.sku { font-family: 'Courier New', monospace; font-size: 11px; }
+    .items-table td.qty { font-weight: 700; font-size: 13px; }
     .items-table tbody tr:last-child td { border-bottom: 1px solid #d1d5db; }
-    .items-table tfoot td {
-      padding: 8px 10px;
-      font-weight: 600;
+    .item-memo {
+      font-size: 10px;
+      color: #6b7280;
+      font-style: italic;
+      margin-top: 2px;
     }
-    .items-table tfoot td.label { text-align: right; color: #374151; }
-    .items-table tfoot td.value { text-align: right; font-variant-numeric: tabular-nums; }
-    .items-table tfoot tr.grand td {
-      background: #eff6ff;
-      font-size: 14px;
-      color: #1e40af;
+    /* v11.87 — kolom kemasan (drum/jerigen) untuk hitung fisik di lapangan */
+    .items-table td.pack { font-size: 11px; color: #374151; }
+    .items-table td.packs {
+      text-align: right;
+      font-weight: 700;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
+    .items-table td.packs .loose {
+      font-weight: 400;
+      color: #6b7280;
+      font-size: 11px;
+    }
+    .pack-summary {
+      margin: -8px 0 18px;
+      padding: 8px 12px;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-left: 4px solid #2563eb;
+      border-radius: 6px;
+      font-size: 11px;
+      color: #374151;
+      line-height: 1.6;
+    }
+    .pack-summary b { color: #1a1a1a; }
 
     /* Tanda tangan */
     .signatures {
@@ -182,6 +204,16 @@
       padding-top: 6px;
       font-size: 11px;
       color: #374151;
+    }
+    .sig-sub {
+      font-size: 9.5px;
+      color: #6b7280;
+      margin-top: 2px;
+    }
+    .sig-received {
+      margin-top: 10px;
+      font-size: 10px;
+      color: #4b5563;
     }
 
     /* Catatan footer */
@@ -243,6 +275,15 @@
     import { requireAuth } from './js/auth.js';
     import { getCompanyProfile } from './js/company.js';
     import { supabase } from './js/supabase-client.js';
+    // v11.169 — format tanggal cetak: "18 Desember 2026" / "Jumat, 18 Desember 2026"
+    import { fmtTglPanjang, fmtTglHari, fmtTglWaktu } from './js/date-format.js?v=11.175';
+
+    // v11.88 — penanda build (verifikasi cache di browser / edge Vercel)
+    // v11.92.3 — nama pada blok "Kepada" memakai partners.legal_name
+    //            (fallback ke partners.name).
+    const BUILD = 'v11.92.3';
+    document.body.dataset.build = BUILD;
+    console.log('[delivery-print] build', BUILD);
 
     // ============================================================
     // UTIL
@@ -251,22 +292,107 @@
       '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
     }[c]));
 
-    function fmtMoney(n) {
-      return 'Rp ' + Number(n || 0).toLocaleString('id-ID', {
-        minimumFractionDigits: 0, maximumFractionDigits: 2
-      });
-    }
+    // Alamat lengkap: pertahankan baris baru (multi-line) dari field partners.address
+    const escLines = s => esc(s).replace(/\r?\n/g, '<br>');
+
+// v11.92.3 — nama yang tercetak di DO: `legal_name` (nama lengkap) kalau diisi,
+// kalau tidak pakai `name`. Dropdown aplikasi tetap memakai `name`.
+const printPartnerName = p =>
+  String(p?.legal_name ?? '').trim() || String(p?.name ?? '').trim();
+
+// v11.92 — alamat partner kini 3 baris (address/address2/address3) + contact
+// person, semuanya opsional. Menghasilkan blok <br> siap cetak; kalau semua
+// kosong tampil "(alamat belum diisi)".
+function partnerAddressBlock(partner) {
+  const lines = [];
+  const a1 = String(partner.address  ?? '').trim();
+  const a2 = String(partner.address2 ?? '').trim();
+  const a3 = String(partner.address3 ?? '').trim();
+  if (a1) lines.push(escLines(a1));
+  if (a2) lines.push(esc(a2));
+  if (a3) lines.push(esc(a3));
+  if (!lines.length) lines.push('<span style="color:#9ca3af;">(alamat belum diisi)</span>');
+  const cp = String(partner.contact_person ?? '').trim();
+  if (cp) lines.push('Up: ' + esc(cp));
+  if (partner.phone) lines.push('Telp: ' + esc(partner.phone));
+  if (partner.email) lines.push('Email: ' + esc(partner.email));
+  return lines.join('<br>');
+}
+
     function fmtQty(n) {
       return Number(n || 0).toLocaleString('id-ID', {
         minimumFractionDigits: 0, maximumFractionDigits: 4
       });
     }
+    // v11.169 — 18 Desember 2026 (lewat js/date-format.js)
     function fmtDate(d) {
       if (!d) return '—';
-      const dt = new Date(d);
-      return dt.toLocaleDateString('id-ID', {
-        day: '2-digit', month: 'long', year: 'numeric'
+      return fmtTglPanjang(d, '—');
+    }
+    // Tanggal pengiriman: tampilkan nama hari supaya jelas dikirim hari apa
+    // -> "Jumat, 18 Desember 2026"
+    function fmtDateDay(d) {
+      if (!d) return '—';
+      return fmtTglHari(d, '—');
+    }
+
+    // ============================================================
+    // KEMASAN (v11.87)
+    // Orang lapangan menghitung jumlah kemasan (drum/jerigen) DULU,
+    // baru menimbang beratnya. Sumber data = master item, konvensi
+    // sama dengan Inventory: satuan dasar items.unit ('kg'/'ltr'),
+    // isi kemasan diambil dari packaging_isi_ltr (unit ltr) atau
+    // packaging_isi_kg (selain ltr).
+    // ============================================================
+    function packInfo(item, line = null) {
+      const rawUnit = String(item?.unit || '').toLowerCase();
+      const isLtr = rawUnit === 'ltr';
+      const baseLabel = rawUnit || 'kg';
+
+      // v11.88 — utamakan SNAPSHOT kemasan saat SO dibuat (kalau ada),
+      // supaya cetak ulang DO lama tidak berubah saat master item diedit.
+      const snapSize = Number(line?.pack_size) || 0;
+      const snapLabel = String(line?.pack_label || '').trim();
+      const isi = snapSize > 0
+        ? snapSize
+        : (Number(isLtr ? item?.packaging_isi_ltr : item?.packaging_isi_kg) || 0);
+      const packLabel = snapLabel ||
+        String(item?.packaging_nama || 'Drum').trim() || 'Drum';
+      return { isLtr, baseLabel, isi, packLabel };
+    }
+
+    function fmtNum(n) {
+      return Number(n || 0).toLocaleString('id-ID', {
+        minimumFractionDigits: 0, maximumFractionDigits: 2
       });
+    }
+
+    // Pecah qty dasar jadi kemasan penuh + sisa ("2 drum + 50 ltr")
+    function packBreakdown(qty, info) {
+      const q = Number(qty) || 0;
+      if (!(info.isi > 0) || q <= 0) return { full: 0, rest: 0 };
+      const full = Math.floor(q / info.isi + 1e-9);
+      let rest = +(q - full * info.isi).toFixed(4);
+      if (rest < 0.0001) rest = 0;
+      return { full, rest };
+    }
+
+    // Teks jumlah kemasan untuk satu baris
+    function fmtPacks(qty, info) {
+      if (!(info.isi > 0)) return '—';
+      const { full, rest } = packBreakdown(qty, info);
+      const parts = [];
+      if (full > 0) parts.push(`${fmtNum(full)} ${esc(info.packLabel.toLowerCase())}`);
+      if (rest > 0) {
+        parts.push(`<span class="loose">${full > 0 ? '+ ' : ''}${fmtNum(rest)} ${esc(info.baseLabel)}</span>`);
+      }
+      return parts.length ? parts.join(' ') : '—';
+    }
+
+    // Teks "Drum 200 ltr" (isi kemasan)
+    function fmtPackSize(info) {
+      if (!(info.isi > 0)) return '—';
+      return `${esc(info.packLabel)} ${fmtNum(info.isi)} ${esc(info.baseLabel)}`;
     }
 
     // ============================================================
@@ -285,24 +411,29 @@
         if (!doId) throw new Error('Parameter ?id= tidak ada di URL');
 
         // 2. Fetch DO + SO + partner
+        //    CATATAN: harga (unit_price/subtotal/total/ppn/grand_total) TIDAK diambil
+        //    karena Delivery Order tidak boleh menampilkan nilai uang sama sekali.
         const { data: doData, error: doErr } = await supabase
           .from('delivery_orders')
           .select(`
-            *,
+            id, do_no, do_date, status, notes, note_do, so_id,
             sales_orders!inner(
-              id, so_no, so_date, partner_id, total_amount, ppn_amount, grand_total,
-              description,
-              partners!inner(code, name, phone, email, address)
+              id, so_no, so_date, partner_id, description,
+              partners!inner(*)
             )
           `)
           .eq('id', doId)
           .single();
         if (doErr) throw doErr;
 
-        // 3. Fetch lines — v7.F4a: tambah display_name
+        // 3. Fetch lines — hanya barang + qty (tanpa harga)
+        //    v11.87 — sekalian ambil data kemasan dari master item
+        //    v11.88 — pakai `*` supaya snapshot pack_label/pack_size (SQL-v11.87)
+        //             ikut terbaca bila sudah ada; kalau belum ada, otomatis
+        //             fallback ke master item (tidak error).
         const { data: lines, error: lErr } = await supabase
           .from('sales_order_lines')
-          .select('id, item_id, qty, unit_price, subtotal, memo, display_name, display_name_source, items!inner(sku, name, unit)')
+          .select('*, items!inner(sku, name, unit, packaging_nama, packaging_isi_kg, packaging_isi_ltr)')
           .eq('so_id', doData.sales_orders.id)
           .order('id');
         if (lErr) throw lErr;
@@ -313,25 +444,69 @@
         // 5. Render
         const so = doData.sales_orders;
         const partner = so.partners;
-        const totalAmount = Number(so.total_amount);
-        const ppnAmount = Number(so.ppn_amount);
-        const grandTotal = Number(so.grand_total);
 
         let itemsHtml = '';
+        // v11.87 — akumulasi kemasan untuk ringkasan hitung fisik
+        const packTotals = new Map();   // "Drum|200|ltr" -> { packLabel, isi, baseLabel, count }
+        const looseTotals = new Map();  // "ltr" -> qty sisa
+
         lines.forEach((l, i) => {
           // v7.F4a — pakai display_name (fallback ke items.name)
           const displayLabel = l.display_name || l.items.name;
+          const memo = String(l.memo || '').trim();
+
+          // v11.87 — kemasan: hitung drum/jerigen dari qty dasar
+          // v11.88 — pakai snapshot pack_label/pack_size di baris SO bila ada
+          const info = packInfo(l.items, l);
+          const packs = packBreakdown(l.qty, info);
+          if (info.isi > 0) {
+            if (packs.full > 0) {
+              const key = `${info.packLabel}|${info.isi}|${info.baseLabel}`;
+              const cur = packTotals.get(key) || { ...info, count: 0 };
+              cur.count += packs.full;
+              packTotals.set(key, cur);
+            }
+            if (packs.rest > 0) {
+              looseTotals.set(info.baseLabel, (looseTotals.get(info.baseLabel) || 0) + packs.rest);
+            }
+          }
+
           itemsHtml += `
             <tr>
               <td style="text-align:center;">${i + 1}</td>
-              <td>${esc(l.items.sku)}</td>
-              <td>${esc(displayLabel)}</td>
-              <td class="num">${fmtQty(l.qty)}</td>
+              <td class="sku">${esc(l.items.sku)}</td>
+              <td>
+                ${esc(displayLabel)}
+                ${memo ? `<div class="item-memo">${esc(memo)}</div>` : ''}
+              </td>
+              <td class="pack">${fmtPackSize(info)}</td>
+              <td class="packs">${fmtPacks(l.qty, info)}</td>
+              <td class="num qty">${fmtQty(l.qty)}</td>
               <td>${esc(l.items.unit)}</td>
-              <td class="num">${fmtMoney(l.unit_price)}</td>
-              <td class="num">${fmtMoney(l.subtotal)}</td>
             </tr>`;
         });
+
+        // Ringkasan total kemasan (hanya bila ada kemasan terhitung)
+        const packSummaryParts = [];
+        packTotals.forEach(t => packSummaryParts.push(
+          `<b>${fmtNum(t.count)}</b> ${esc(t.packLabel.toLowerCase())} ${fmtNum(t.isi)} ${esc(t.baseLabel)}`
+        ));
+        const looseParts = [];
+        looseTotals.forEach((q, u) => looseParts.push(`${fmtNum(q)} ${esc(u)}`));
+        const packSummaryHtml = (packSummaryParts.length || looseParts.length)
+          ? `
+          <div class="pack-summary">
+            Total kemasan: ${packSummaryParts.length ? packSummaryParts.join(' &middot; ') : '—'}
+            ${looseParts.length
+              ? `<span style="color:#6b7280;">(sisa tidak penuh: ${looseParts.join(' &middot; ')})</span>`
+              : ''}
+          </div>`
+          : '';
+
+        // v11.136 — catatan yang dicetak: kolom baru note_do. DO lama (sebelum
+        // v11.136) menyimpan catatan di notes yang bercampur log internal
+        // ("| Cancel:", "| Void SO:"), jadi note_do dipakai lebih dulu.
+        const doNote = String(doData.note_do || doData.notes || '').trim();
 
         paper.innerHTML = `
           <div class="company-header">
@@ -339,7 +514,7 @@
               ${company.logo_url ? `<img src="${esc(company.logo_url)}" alt="Logo" class="company-logo">` : ''}
               <div class="company-name">${esc(company.name || 'Perusahaan')}</div>
               <div class="company-info">
-                ${company.address ? esc(company.address) + '<br>' : ''}
+                ${company.address ? escLines(company.address) + '<br>' : ''}
                 ${company.phone ? 'Telp: ' + esc(company.phone) : ''}
                 ${company.phone && company.email ? ' · ' : ''}
                 ${company.email ? 'Email: ' + esc(company.email) : ''}
@@ -350,26 +525,27 @@
             <div class="company-right">
               <div class="doc-title">DELIVERY ORDER</div>
               <div class="doc-number">No: <b>${esc(doData.do_no)}</b></div>
-              <div class="doc-date">Tanggal: ${fmtDate(doData.do_date)}</div>
+              <div class="doc-date">Tanggal Kirim: <b>${fmtDate(doData.do_date)}</b></div>
             </div>
           </div>
 
           <div class="info-grid">
             <div class="info-block">
               <div class="info-block-title">Kepada</div>
-              <div class="info-block-name">${esc(partner.name)}</div>
+              <div class="info-block-name">${esc(printPartnerName(partner))}</div>
               <div class="info-block-detail">
-                ${partner.address ? esc(partner.address) + '<br>' : ''}
-                ${partner.phone ? 'Telp: ' + esc(partner.phone) : ''}
-                ${partner.email ? '<br>Email: ' + esc(partner.email) : ''}
+                ${partnerAddressBlock(partner)}
               </div>
             </div>
             <div class="info-block">
-              <div class="info-block-title">Referensi</div>
+              <div class="info-block-title">Detail Pengiriman</div>
               <div class="info-block-detail">
-                No. SO: <b>${esc(so.so_no)}</b><br>
-                Tanggal SO: ${fmtDate(so.so_date)}<br>
-                ${so.description ? 'Catatan: ' + esc(so.description) : ''}
+                <b>Tanggal Kirim: ${fmtDateDay(doData.do_date)}</b><br>
+                No. DO: ${esc(doData.do_no)}<br>
+                No. SO: ${esc(so.so_no)}<br>
+                Tanggal SO: ${fmtDate(so.so_date)}
+                ${so.description ? '<br>Catatan SO: ' + esc(so.description) : ''}
+                ${doNote ? '<br>Catatan DO: ' + escLines(doNote) : ''}
               </div>
             </div>
           </div>
@@ -377,48 +553,42 @@
           <table class="items-table">
             <thead>
               <tr>
-                <th style="width:30px;text-align:center;">No</th>
-                <th style="width:90px;">SKU</th>
+                <th style="width:32px;text-align:center;">No</th>
+                <th style="width:104px;">SKU</th>
                 <th>Nama Barang</th>
-                <th class="num" style="width:70px;">Qty</th>
-                <th style="width:50px;">Satuan</th>
-                <th class="num" style="width:100px;">Harga</th>
-                <th class="num" style="width:110px;">Subtotal</th>
+                <th style="width:96px;">Kemasan</th>
+                <th class="num" style="width:104px;">Jml Kemasan</th>
+                <th class="num" style="width:80px;">Qty</th>
+                <th style="width:56px;">Satuan</th>
               </tr>
             </thead>
             <tbody>
               ${itemsHtml || '<tr><td colspan="7" style="text-align:center;color:#9ca3af;">Tidak ada item</td></tr>'}
             </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="6" class="label">Total</td>
-                <td class="value">${fmtMoney(totalAmount)}</td>
-              </tr>
-              ${ppnAmount > 0 ? `
-              <tr>
-                <td colspan="6" class="label">PPN</td>
-                <td class="value">${fmtMoney(ppnAmount)}</td>
-              </tr>` : ''}
-              <tr class="grand">
-                <td colspan="6" class="label">GRAND TOTAL</td>
-                <td class="value">${fmtMoney(grandTotal)}</td>
-              </tr>
-            </tfoot>
           </table>
+
+          ${packSummaryHtml}
 
           <div class="signatures">
             <div class="sig-box">
               <div class="sig-label">Pengirim</div>
-              <div class="sig-line">( _________________________ )</div>
+              <div class="sig-line">
+                ( _________________________ )
+                <div class="sig-sub">Nama &amp; Tanda Tangan</div>
+              </div>
             </div>
             <div class="sig-box">
               <div class="sig-label">Penerima</div>
-              <div class="sig-line">( _________________________ )</div>
+              <div class="sig-line">
+                ( _________________________ )
+                <div class="sig-sub">Nama &amp; Tanda Tangan</div>
+              </div>
+              <div class="sig-received">Diterima tanggal: ____ / ____ / __________</div>
             </div>
           </div>
 
           ${company.notes ? `<div class="footer-notes">${esc(company.notes)}</div>` : ''}
-          <div class="printed-at">Dicetak: ${new Date().toLocaleString('id-ID')}</div>
+          <div class="printed-at">Dicetak: ${fmtTglWaktu(new Date())}</div>
         `;
 
         // Set title halaman untuk nama file PDF

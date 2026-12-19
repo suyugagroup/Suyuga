@@ -7,6 +7,7 @@ export async function listDOs({ status = null, limit = 100 } = {}) {
       *,
       sales_orders!inner(
         id, so_no, so_date, partner_id, sales_id, total_amount, ppn_amount, grand_total, status,
+        currency, exchange_rate, total_idr, ppn_amount_idr, grand_total_idr,
         partners!inner(code, name)
       )
     `)
@@ -25,6 +26,7 @@ export async function getDO(doId) {
       *,
       sales_orders!inner(
         id, so_no, so_date, partner_id, total_amount, ppn_amount, grand_total, status,
+        currency, exchange_rate, total_idr, ppn_amount_idr, grand_total_idr,
         partners!inner(code, name)
       )
     `)
@@ -50,4 +52,19 @@ export async function markDelivered(doId) {
 export async function cancelDO(doId, reason) {
   const { error } = await supabase.rpc('cancel_do', { p_do_id: doId, p_reason: reason });
   if (error) throw error;
+}
+
+// v11.85 — ubah tanggal kirim (delivery_orders.do_date) + catatan DO.
+// Hanya untuk DO berstatus 'issued'. Alasan wajib (audit).
+// Validasi bisnis (status DO, tanggal < tanggal SO, periode terkunci) ada di
+// RPC update_do_date (SQL/SQL-v11.85-ubah-tanggal-do.sql).
+export async function updateDODate({ doId, doDate, reason, note = null }) {
+  const { data, error } = await supabase.rpc('update_do_date', {
+    p_do_id: doId,
+    p_do_date: doDate,
+    p_reason: reason,
+    p_note: note
+  });
+  if (error) throw error;
+  return data;
 }

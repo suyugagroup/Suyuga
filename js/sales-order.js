@@ -42,7 +42,7 @@ export async function getSO(soId) {
     .from('sales_orders')
     .select(`
       *,
-      partners!inner(code, name, phone, email, address)
+      partners!inner(*)
     `)
     .eq('id', soId).single();
   if (hErr) throw hErr;
@@ -69,15 +69,29 @@ export async function getSO(soId) {
 // ============================================================
 // CREATE SO
 // ============================================================
+// v11.124 — SO bisa dalam IDR atau USD (SQL-v11.120). Default tetap IDR/kurs 1
+// supaya pemanggil lama tidak berubah perilaku. Untuk USD, kurs WAJIB > 1
+// (rupiah per 1 USD) dan sebaiknya = kurs KMK (aturan proyek: kurs SO default
+// dari kurs pajak, lihat js/tax-rates.js getTaxRate('USD', tanggal)).
+// v11.125 — is_export tidak lagi berarti ekspor: RPC hanya memakainya untuk
+// menetapkan tarif PPN (true = PPN 0). Sejak v11.131 parameter ini dipakai
+// kembali oleh form SO sebagai opsi "Tanpa PPN (non-PPN)"; pemanggil lama yang
+// tidak mengirim argumen tetap mendapat PPN normal (default false).
 export async function createSO({
-  so_date, partner_id, description, lines, payment_terms_days = 30
+  so_date, partner_id, description, lines,
+  payment_terms_days = 30,
+  currency = 'IDR', exchange_rate = 1, is_export = false
 }) {
+  const cur = String(currency || 'IDR').trim().toUpperCase() === 'USD' ? 'USD' : 'IDR';
   const { data, error } = await supabase.rpc('create_sales_order', {
     p_so_date: so_date,
     p_partner_id: partner_id,
     p_description: description,
     p_lines: lines,
-    p_payment_terms_days: payment_terms_days
+    p_payment_terms_days: payment_terms_days,
+    p_currency: cur,
+    p_exchange_rate: cur === 'IDR' ? 1 : Number(exchange_rate) || 0,
+    p_is_export: !!is_export
   });
   if (error) throw error;
 
@@ -97,28 +111,45 @@ export async function createSO({
 // ============================================================
 // EDIT SO (hanya draft)
 // ============================================================
+// v11.124 — mata uang / kurs / is_export ikut dikirim. Ketiganya ber-DEFAULT
+// di RPC edit_sales_order (null = jangan ubah), jadi pemanggil lama (tanpa
+// argumen ini) tetap aman: SO IDR lama tidak berubah mata uangnya.
+// v11.125 — is_export tidak lagi berarti ekspor (RPC memakainya sebagai
+// penentu tarif PPN). v11.131 — form SO mengirim is_export = true untuk opsi
+// "Tanpa PPN"; null hanya bila pemanggil lama tidak mengirim mata uang sama
+// sekali (artinya: jangan ubah perlakuan PPN yang tersimpan).
 export async function editSO(soId, {
-  so_date, partner_id, description, lines, payment_terms_days = 30
+  so_date, partner_id, description, lines,
+  payment_terms_days = 30,
+  currency = null, exchange_rate = null, is_export = null
 }) {
-  const dueDate = new Date(
-    new Date(so_date).getTime() + payment_terms_days * 24 * 60 * 60 * 1000
-  ).toISOString().slice(0, 10);
+  // v11.89 — jatuh tempo diubah lewat RPC, BUKAN update langsung ke tabel.
+  // UPDATE langsung ke sales_orders diblokir RLS "so_modify_admin" (hanya
+  // admin/superadmin), sehingga role sales gagal menyimpan draft-nya
+  // sendiri. RPC ini menegakkan aturan: draft saja + SO milik sendiri.
+  const { error: tErr } = await supabase.rpc('set_so_payment_terms', {
+    p_so_id: soId,
+    p_payment_terms_days: payment_terms_days
+  });
+  if (tErr) throw tErr;
 
-  const { error: hErr } = await supabase
-    .from('sales_orders')
-    .update({
-      payment_terms_days,
-      due_date: dueDate
-    })
-    .eq('id', soId);
-  if (hErr) throw hErr;
+  const cur = currency === null || currency === undefined
+    ? null
+    : (String(currency).trim().toUpperCase() === 'USD' ? 'USD' : 'IDR');
 
   const { error } = await supabase.rpc('edit_sales_order', {
     p_so_id: soId,
     p_so_date: so_date,
     p_partner_id: partner_id,
     p_description: description,
-    p_lines: lines
+    p_lines: lines,
+    p_currency: cur,
+    p_exchange_rate: cur === null
+      ? null
+      : (cur === 'IDR' ? 1 : Number(exchange_rate) || 0),
+    p_is_export: (cur === null || is_export === null || is_export === undefined)
+      ? null
+      : !!is_export
   });
   if (error) throw error;
 }
@@ -161,11 +192,50 @@ export async function voidSO(soId, reason) {
 }
 
 // ============================================================
+// LOKASI PENGIRIMAN SO (v11.93)
+// ============================================================
+// sales_orders.ship_addr_id HANYA diubah lewat RPC supaya aturan bisnis
+// ditegakkan di server: SO harus draft, role sales hanya SO milik sendiri,
+// periode SO tidak terkunci, dan lokasi wajib milik pelanggan SO + masih
+// aktif (lihat SQL/SQL-v11.93-partner-lokasi-pengiriman.sql BAGIAN 3).
+// shipAddrId = null berarti SO kembali memakai alamat utama partner.
+export async function setSOShipAddress(soId, shipAddrId) {
+  const kosong = shipAddrId === null || shipAddrId === undefined || shipAddrId === '';
+  const { error } = await supabase.rpc('set_so_ship_address', {
+    p_so_id: Number(soId),
+    p_ship_addr_id: kosong ? null : Number(shipAddrId)
+  });
+  if (error) throw error;
+}
+
+// ============================================================
+// PERLAKUAN PPN SO — HARGA INCLUDE PPN (v11.137)
+// ============================================================
+// sales_orders.ppn_included hanya boleh diubah saat SO masih draft, lewat RPC
+// supaya aturan bisnis ditegakkan di server (role sales hanya SO milik sendiri,
+// periode tidak terkunci, tidak boleh digabung dengan non-PPN). Lihat
+// SQL/SQL-v11.137-so-include-ppn.sql BAGIAN 3.
+// Dipanggil SESUDAH createSO()/editSO() berhasil (draft sudah ada).
+export async function setSOPpnIncluded(soId, ppnIncluded) {
+  const { error } = await supabase.rpc('set_so_ppn_included', {
+    p_so_id: Number(soId),
+    p_ppn_included: !!ppnIncluded
+  });
+  if (error) throw error;
+}
+
+// ============================================================
 // PRICE LIST HELPER
 // ============================================================
-export async function getPriceForItem(itemId) {
-  const { data, error } = await supabase.rpc('get_price_for_item', {
-    p_item_id: itemId
+// v11.124 — sadar mata uang. currency 'IDR' (default) -> get_price_for_item_cur
+// yang meneruskan ke get_price_for_item() versi lama (termasuk gerbang izin
+// inventory.price_list.view), jadi hasilnya identik dengan sebelumnya.
+// currency 'USD' -> price_list.price_usd (boleh NULL = harga manual, v11.106).
+export async function getPriceForItem(itemId, currency = 'IDR') {
+  const cur = String(currency || 'IDR').trim().toUpperCase() === 'USD' ? 'USD' : 'IDR';
+  const { data, error } = await supabase.rpc('get_price_for_item_cur', {
+    p_item_id: itemId,
+    p_currency: cur
   });
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;

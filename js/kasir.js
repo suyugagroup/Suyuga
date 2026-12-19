@@ -1,32 +1,19 @@
 // js/kasir.js
 import { supabase } from './supabase-client.js';
 
-export async function createCashSale({ cash_date, description, lines, partner_id = null, customer_name = null, payment_method = 'cash', paid_amount = null }) {
-  // Hitung paid_amount default = grand_total kalau cash & tidak diisi
-  const payload = {
-    cash_date,
-    partner_id,
-    customer_name,
-    payment_method,
-    paid_amount: paid_amount ?? 0,
-    note: description,
-    lines: lines.map(l => ({
-      item_id: l.item_id,
-      qty: l.qty,
-      unit_price: l.unit_price,
-      discount_pct: 0,
-      display_name: null,
-      memo: null
-    }))
-  };
-  const { data, error } = await supabase.rpc('create_cash_sale', { p_payload: payload });
+export async function createCashSale({ cash_date, description, lines }) {
+  const { data, error } = await supabase.rpc('create_cash_sale', {
+    p_cash_date: cash_date,
+    p_description: description,
+    p_lines: lines
+  });
   if (error) throw error;
-  return data; // { sale_id, sale_no, journal_id, subtotal, ppn_amount, grand_total, change_amount }
+  return data; // cash_id
 }
 
 export async function listCashSales({ from = null, to = null, limit = 100 } = {}) {
   let q = supabase.from('cash_sales')
-    .select('*, profiles!kasir_id(full_name, email)')
+    .select('*')
     .order('cash_date', { ascending: false })
     .order('id', { ascending: false })
     .limit(limit);
@@ -37,22 +24,16 @@ export async function listCashSales({ from = null, to = null, limit = 100 } = {}
   return data;
 }
 
-export async function getCashSale(saleId) {
+export async function getCashSale(cashId) {
   const { data: header, error: hErr } = await supabase
-    .from('cash_sales').select('*').eq('id', saleId).single();
+    .from('cash_sales').select('*').eq('id', cashId).single();
   if (hErr) throw hErr;
 
   const { data: lines, error: lErr } = await supabase
     .from('cash_sale_lines')
     .select('*, items!inner(sku, name, unit)')
-    .eq('sale_id', saleId).order('id');
+    .eq('cash_id', cashId).order('id');
   if (lErr) throw lErr;
 
   return { ...header, lines };
-}
-
-export async function voidCashSale(saleId, reason) {
-  const { data, error } = await supabase.rpc('void_cash_sale', { p_sale_id: saleId, p_reason: reason });
-  if (error) throw error;
-  return data;
 }

@@ -1,35 +1,35 @@
 // js/settings-page.js
 import './input-clear.js';
-import { requireAuth, logout, getCurrentRole } from './auth.js';
+import { requireAuth, logout, getCurrentRole, LOGIN_EMAIL_DOMAIN } from './auth.js';
 import { renderNav, requirePageAccess } from './access.js';
 import { SETTING_DEFS, getAllSettings, updateSetting } from './settings.js';
-import { listUsers, createUser, updateUser, deleteUser, AVAILABLE_ROLES } from './users.js';
-import { initPermissionsTab } from './permissions-page.js';
+import { listUsers, createUser, updateUser, deleteUser, resetUserPassword, AVAILABLE_ROLES } from './users.js';
+import { initPermissionsTab } from './permissions-page.js?v=11.166';
 import { listLockedPeriods, lockPeriod, unlockPeriod, checkPeriodLocked } from './periods.js';
 import { getCompanyProfile, updateCompanyProfile } from './company.js';
 import {
   listBankAccounts, createBankAccount, updateBankAccount,
-  deleteBankAccount, listBankCoaAccounts, getBankAccount
+  deleteBankAccount, listBankCoaAccounts, getBankAccount,
+  listPlafonRkAccounts, updateAccountPlafon
 } from './bank-accounts.js';
 import { hasPermission } from './permissions.js';
 import { supabase } from './supabase-client.js';
+// v11.169 — format tanggal tampilan (js/date-format.js)
+// v11.175 — format kini diatur di tab Sistem (setting date_format)
+import { fmtTgl, fmtTglWaktu, aturFormatTanggal } from './date-format.js?v=11.175';
 
 // ============================================================
 // AUDIT LOG
 // ============================================================
-
-// SESUDAH
-let auditInitialized = false;   // [FIX] ganti auditLoaded — dipakai di tab switcher
+let auditInitialized = false;
 let auditCanView = false;
 let auditOffset = 0;
-let auditReqSeq = 0;            // [FIX] race guard (opsional tapi direkomendasikan)
+let auditReqSeq = 0;
 const AUDIT_LIMIT = 50;
 const auditFilters = { action: '', entity: '', dateFrom: '', dateTo: '' };
 
 async function initAuditTab() {
-  const role = await getCurrentRole();
-auditCanView = (role === 'admin' || role === 'superadmin')
-            && await hasPermission('admin.audit.view');
+  auditCanView = await hasPermission('admin.audit.view');
   if (!auditCanView) {
     document.getElementById('tbody-audit').innerHTML =
       '<tr><td colspan="6" style="text-align:center;color:#b91c1c;">Tidak ada akses melihat audit log.</td></tr>';
@@ -37,10 +37,8 @@ auditCanView = (role === 'admin' || role === 'superadmin')
     return;
   }
 
-  // Load opsi filter (actions[], entities[])
   await loadAuditFilterOptions();
 
-  // Bind filter
   document.getElementById('auditAction').addEventListener('change', (e) => {
     auditFilters.action = e.target.value;
     reloadAudit();
@@ -70,7 +68,6 @@ auditCanView = (role === 'admin' || role === 'superadmin')
   });
   document.getElementById('auditMoreBtn').addEventListener('click', () => loadAudit(true));
 
-  // Load awal
   await reloadAudit();
 }
 
@@ -105,7 +102,7 @@ async function reloadAudit() {
 async function loadAudit(append = false) {
   const tbody = document.getElementById('tbody-audit');
   if (!append) tbody.innerHTML = '';
-const seq = ++auditReqSeq;
+  const seq = ++auditReqSeq;
   try {
     const { data, error } = await supabase.rpc('get_audit_logs', {
       p_user_id: null,
@@ -119,7 +116,7 @@ const seq = ++auditReqSeq;
     if (error) throw error;
 
     const rows = data || [];
-    if (seq !== auditReqSeq) return;   // abaikan respons basi
+    if (seq !== auditReqSeq) return;
     const totalCount = rows[0]?.total_count ?? rows.length;
 
     if (!append && !rows.length) {
@@ -144,7 +141,7 @@ const seq = ++auditReqSeq;
 }
 
 function renderAuditRow(r) {
-  const ts = r.created_at ? new Date(r.created_at).toLocaleString('id-ID') : '—';
+  const ts = r.created_at ? fmtTglWaktu(r.created_at) : '—';
   const userName = r.user_name || r.user_email || r.user_id || '—';
   const entityId = r.entity_id != null ? r.entity_id : '—';
   const payloadStr = r.payload ? JSON.stringify(r.payload, null, 2) : '{}';
@@ -166,7 +163,6 @@ function renderAuditRow(r) {
     </tr>`;
 }
 
-// Toggle payload (delegated event)
 document.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-toggle-payload]');
   if (!btn) return;
@@ -218,7 +214,6 @@ let bankEditId = null;
   document.getElementById('logoutBtn').addEventListener('click', logout);
   await renderNav(document.getElementById('mainNav'), 'settings');
 
-  // Tab switching
   document.querySelectorAll('.tabs button').forEach(btn => {
     btn.addEventListener('click', async () => {
       document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
@@ -251,42 +246,43 @@ let bankEditId = null;
         await renderPeriods();
       }
       if (btn.dataset.tab === 'audit' && !auditInitialized) {
-  auditInitialized = true;
-  try { await initAuditTab(); }
-  catch (err) {
-    document.getElementById('tbody-audit').innerHTML =
-      `<tr><td colspan="6" style="color:#b91c1c;">Gagal: ${esc(err.message)}</td></tr>`;
-  }
-}
+        auditInitialized = true;
+        try { await initAuditTab(); }
+        catch (err) {
+          document.getElementById('tbody-audit').innerHTML =
+            `<tr><td colspan="6" style="color:#b91c1c;">Gagal: ${esc(err.message)}</td></tr>`;
+        }
+      }
     });
   });
 
-  // Isi dropdown role untuk form user baru
   const roleSel = document.getElementById('newUserRole');
   roleSel.innerHTML = AVAILABLE_ROLES
     .filter(r => r.value !== 'superadmin' || currentRole === 'superadmin')
     .map(r => `<option value="${r.value}">${r.label}</option>`).join('');
 
-  // Preview email dari username
   const usernameEl = document.querySelector('#form-new-user [name=username]');
+  document.getElementById('emailPreview').textContent = 'username@' + LOGIN_EMAIL_DOMAIN;
   usernameEl.addEventListener('input', () => {
     const v = usernameEl.value.trim() || 'username';
-    document.getElementById('emailPreview').textContent = v;  // tampil username saja
+    document.getElementById('emailPreview').textContent = `${v}@${LOGIN_EMAIL_DOMAIN}`;
   });
 
-  // Load tab yang butuh data di awal
   await Promise.all([
     renderSettings(),
     renderUsers(),
     renderSalesPartners()
   ]);
 
-  // Event listeners form
   document.getElementById('form-settings').addEventListener('submit', onSaveSettings);
   document.getElementById('form-new-user').addEventListener('submit', onCreateUser);
   document.getElementById('form-company').addEventListener('submit', onSaveCompany);
   document.getElementById('form-bank').addEventListener('submit', onSaveBank);
   document.getElementById('cancelBankEditBtn').addEventListener('click', resetBankForm);
+  document.getElementById('form-edit-user').addEventListener('submit', onSubmitEditUser);
+  document.getElementById('cancelEditUserBtn').addEventListener('click', cancelEditUser);
+  document.getElementById('tpCopyBtn').addEventListener('click', copyTempPassword);
+  document.getElementById('tpCloseBtn').addEventListener('click', hideTempPassword);
   attachLockPeriodForm();
 })();
 
@@ -298,7 +294,8 @@ async function renderSettings() {
   const current = await getAllSettings();
 
   form.innerHTML = SETTING_DEFS.map(def => {
-    const val = current[def.key]?.value ?? '';
+    // v11.175 — bila baris setting belum ada di DB, pakai nilai bawaan def.default
+    const val = current[def.key]?.value ?? def.default ?? '';
     let input;
     if (def.type === 'select') {
       input = `<select name="${def.key}" style="width:100%;padding:10px;border:1px solid #d0d5dd;border-radius:8px;">
@@ -331,6 +328,14 @@ async function onSaveSettings(e) {
       const input = form.querySelector(`[name="${def.key}"]`);
       if (input) await updateSetting(def.key, input.value);
     }
+    // v11.175 — format tanggal yang baru langsung dipakai (tanpa reload):
+    // modul date-format + cache localStorage ikut diperbarui, lalu segarkan
+    // daftar yang sudah ter-render di tab lain halaman ini.
+    aturFormatTanggal(form.querySelector('[name="date_format"]')?.value);
+    try { await renderUsers(); } catch (e) { /* abaikan */ }
+    if (auditInitialized && auditCanView) {
+      try { await reloadAudit(); } catch (e) { /* abaikan */ }
+    }
     toast('✓ Pengaturan tersimpan');
   } catch (err) {
     toast('Gagal simpan: ' + (err.message || err), true);
@@ -346,57 +351,67 @@ async function onSaveSettings(e) {
 async function renderUsers() {
   const tbody = document.getElementById('tbody-users');
   if (!tbody) return;
-  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#9ca3af;">Memuat...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#9ca3af;">Memuat...</td></tr>';
   try {
     const users = await listUsers();
     tbody.innerHTML = users.map(u => {
       const canEdit = currentRole === 'superadmin'
         || (currentRole === 'admin' && u.role !== 'superadmin');
       const canDelete = currentRole === 'superadmin' && u.role !== 'superadmin';
+      const mustChange = !!u.must_change_password;
+      const loginTxt = u.last_login_at ? fmtDateTime(u.last_login_at) : '—';
       return `
         <tr>
-          <td data-label="Email">${esc(u.email)}</td>
+          <td data-label="Username">
+            <b>${esc(u.username || String(u.email || '').split('@')[0])}</b>
+            <div style="font-size:11px;color:#9ca3af;">${esc(u.email || '')}</div>
+          </td>
           <td data-label="Nama">${esc(u.full_name || '—')}</td>
-          <td data-label="Role">
-            <select data-role-user="${u.id}" ${canEdit ? '' : 'disabled'}
-                    style="padding:4px 8px;border:1px solid #d0d5dd;border-radius:6px;font-size:13px;">
-              ${AVAILABLE_ROLES
-                .filter(r => r.value !== 'superadmin' || currentRole === 'superadmin')
-                .map(r => `<option value="${r.value}" ${r.value === u.role ? 'selected' : ''}>${r.label}</option>`)
-                .join('')}
-            </select>
-          </td>
+          <td data-label="Role">${esc(u.role || '—')}</td>
           <td data-label="Status">
-            <label style="display:flex;align-items:center;gap:6px;font-size:13px;">
-              <input type="checkbox" data-active-user="${u.id}" ${u.is_active ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>
-              ${u.is_active ? 'Aktif' : 'Nonaktif'}
-            </label>
+            ${u.is_active
+              ? '<span style="color:#059669;font-weight:600;">Aktif</span>'
+              : '<span style="color:#9ca3af;">Nonaktif</span>'}
           </td>
+          <td data-label="Password">
+            ${mustChange
+              ? '<span style="color:#b45309;font-weight:600;font-size:12px;">Sementara</span>'
+              : `<span style="color:#059669;font-size:12px;">Aktif</span>
+                 ${u.password_changed_at
+                   ? `<div style="font-size:11px;color:#9ca3af;">ganti ${esc(fmtDate(u.password_changed_at))}</div>`
+                   : ''}`}
+          </td>
+          <td data-label="Login Terakhir" style="font-size:12px;">${esc(loginTxt)}</td>
           <td data-label="Aksi">
             ${canEdit ? `<button class="btn btn-primary" style="padding:4px 10px;font-size:12px;"
-                          data-save-user="${u.id}">Simpan</button>` : ''}
+                          data-edit-user="${u.id}">Edit</button>` : ''}
+            ${canEdit ? `<button class="btn btn-secondary" style="padding:4px 10px;font-size:12px;"
+                          data-reset-user="${u.id}" data-username="${esc(u.username || '')}">Reset</button>` : ''}
             ${canDelete ? `<button class="btn btn-danger" style="padding:4px 10px;font-size:12px;"
                           data-del-user="${u.id}" data-email="${esc(u.email)}">Hapus</button>` : ''}
           </td>
         </tr>`;
-    }).join('') || '<tr><td colspan="5" style="text-align:center;color:#9ca3af;">Belum ada user</td></tr>';
+    }).join('') || '<tr><td colspan="7" style="text-align:center;color:#9ca3af;">Belum ada user</td></tr>';
 
-    tbody.querySelectorAll('[data-save-user]').forEach(btn => {
+    tbody.querySelectorAll('[data-edit-user]').forEach(btn => {
+      btn.addEventListener('click', () => startEditUser(btn.dataset.editUser));
+    });
+
+    tbody.querySelectorAll('[data-reset-user]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const uid = btn.dataset.saveUser;
-        const role = tbody.querySelector(`[data-role-user="${uid}"]`).value;
-        const isActive = tbody.querySelector(`[data-active-user="${uid}"]`).checked;
-        const row = btn.closest('tr');
-        const fullName = row.querySelector('[data-label="Nama"]').textContent.trim();
+        const uname = btn.dataset.username || 'user ini';
+        if (!confirm(`Buat password sementara BARU untuk "${uname}"?\n\nPassword lama langsung tidak berlaku dan user wajib mengganti password saat login.`)) return;
+        btn.disabled = true;
+        btn.textContent = '...';
         try {
-          await updateUser(uid, {
-            full_name: fullName === '—' ? null : fullName,
-            role, is_active: isActive
-          });
-          toast('✓ User diupdate');
+          const tempPassword = await resetUserPassword(btn.dataset.resetUser);
+          showTempPassword({ username: uname, email: `${uname}@${LOGIN_EMAIL_DOMAIN}`, password: tempPassword });
+          toast('✓ Password sementara dibuat');
           await renderUsers();
         } catch (err) {
-          toast('Gagal: ' + (err.message || err), true);
+          toast('Gagal reset: ' + (err.message || err), true);
+          btn.disabled = false;
+          btn.textContent = 'Reset';
         }
       });
     });
@@ -414,8 +429,113 @@ async function renderUsers() {
       });
     });
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" style="color:#b91c1c;">${esc(err.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="color:#b91c1c;">${esc(err.message)}</td></tr>`;
   }
+}
+
+// ============================================================
+// PASSWORD SEMENTARA (v11.81) — hanya ditampilkan sekali
+// ============================================================
+let lastTempPassword = '';
+
+function showTempPassword({ username, email, password }) {
+  lastTempPassword = String(password || '');
+  document.getElementById('tpUser').textContent = username || '—';
+  document.getElementById('tpEmail').textContent = email || '—';
+  document.getElementById('tpValue').textContent = lastTempPassword || '—';
+  const box = document.getElementById('tempPassBox');
+  box.style.display = 'block';
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function hideTempPassword() {
+  lastTempPassword = '';
+  document.getElementById('tempPassBox').style.display = 'none';
+  document.getElementById('tpValue').textContent = '—';
+  document.getElementById('tpUser').textContent = '—';
+  document.getElementById('tpEmail').textContent = '—';
+}
+
+async function copyTempPassword() {
+  if (!lastTempPassword) return;
+  try {
+    await navigator.clipboard.writeText(lastTempPassword);
+    toast('✓ Password disalin');
+  } catch (e) {
+    toast('Gagal menyalin. Catat manual: ' + lastTempPassword, true);
+  }
+}
+
+// v11.169 — dd-mm-yyyy (contoh 18-12-2026), sebelumnya dd/mm/yyyy.
+function fmtDate(v) {
+  if (!v) return '';
+  return fmtTgl(v, String(v).slice(0, 10));
+}
+
+// Tanggal + jam lokal -> 18-12-2026 14:05
+function fmtDateTime(v) {
+  if (!v) return '';
+  return fmtTglWaktu(v, String(v));
+}
+
+async function startEditUser(id) {
+  try {
+    const users = await listUsers();
+    const u = users.find(x => x.id === id);
+    if (!u) { toast('User tidak ditemukan', true); return; }
+
+    const f = document.getElementById('form-edit-user');
+    f.dataset.userId = id;
+    f.email.value = u.email || '';
+    f.full_name.value = u.full_name || '';
+    f.is_active.value = String(!!u.is_active);
+
+    const roleSel = document.getElementById('editUserRole');
+    roleSel.innerHTML = AVAILABLE_ROLES
+      .filter(r => r.value !== 'superadmin' || currentRole === 'superadmin')
+      .map(r => `<option value="${r.value}" ${r.value === u.role ? 'selected' : ''}>${r.label}</option>`)
+      .join('');
+
+    document.getElementById('card-edit-user').style.display = 'block';
+    f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (err) {
+    toast('Gagal memuat user: ' + (err.message || err), true);
+  }
+}
+
+async function onSubmitEditUser(e) {
+  e.preventDefault();
+  const f = e.target;
+  const btn = document.getElementById('saveEditUserBtn');
+  btn.disabled = true;
+  btn.textContent = 'Menyimpan...';
+
+  try {
+    const userId = f.dataset.userId;
+    if (!userId) throw new Error('User tidak dipilih');
+
+    await updateUser(userId, {
+      full_name: f.full_name.value.trim(),
+      role: f.role.value,
+      is_active: f.is_active.value === 'true'
+    });
+
+    toast('✓ User diperbarui. Perubahan role berlaku setelah user login ulang.');
+    cancelEditUser();
+    await renderUsers();
+  } catch (err) {
+    toast('Gagal: ' + (err.message || err), true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Simpan Perubahan';
+  }
+}
+
+function cancelEditUser() {
+  const f = document.getElementById('form-edit-user');
+  f.reset();
+  delete f.dataset.userId;
+  document.getElementById('card-edit-user').style.display = 'none';
 }
 
 async function onCreateUser(e) {
@@ -425,19 +545,38 @@ async function onCreateUser(e) {
   btn.disabled = true;
   btn.textContent = 'Membuat...';
   try {
-    const username = f.username.value.trim();
-    if (!/^[a-zA-Z0-9._-]+$/.test(username)) {
-      throw new Error('Username hanya boleh huruf, angka, titik, underscore, strip');
+    const username = f.username.value.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{1,50}$/.test(username)) {
+      throw new Error('Username 1-50 karakter: huruf kecil, angka, titik, underscore, strip');
     }
-    await createUser({
+
+    const rawPw = f.password.value;
+    if (rawPw && rawPw.length < 10) {
+      throw new Error('Password awal minimal 10 karakter, atau kosongkan agar dibuat otomatis');
+    }
+
+    const res = await createUser({
       username,
-      password: f.password.value,
+      password: rawPw,
       full_name: f.full_name.value.trim(),
-      role: f.role.value
+      role: f.role.value,
+      must_change_password: true
     });
-    toast(`✓ User ${username} dibuat`);
+
+    if (res.temp_password) {
+      // Tampilkan SEKALI — admin wajib mencatat lalu menutup kotak
+      showTempPassword({
+        username: res.username,
+        email: res.email,
+        password: res.temp_password
+      });
+      toast(`✓ User ${res.username} dibuat — catat password sementaranya`);
+    } else {
+      toast(`✓ User ${res.username} dibuat (password diisi admin, wajib diganti user)`);
+    }
+
     f.reset();
-    document.getElementById('emailPreview').textContent = 'username@sanno.local';
+    document.getElementById('emailPreview').textContent = 'username@' + LOGIN_EMAIL_DOMAIN;
     await renderUsers();
   } catch (err) {
     toast('Gagal buat user: ' + (err.message || err), true);
@@ -459,9 +598,11 @@ async function renderSalesPartners() {
       .from('profiles').select('id, email, full_name, role').eq('role', 'sales');
     if (sErr) throw sErr;
 
+    // v11.77 — partner type 'both' juga customer, jadi harus bisa dipasangkan
+    // ke user sales (kalau tidak, sales tidak bisa membuat SO untuk pelanggan both)
     const { data: customers, error: cErr } = await supabase
       .from('partners').select('id, code, name')
-      .eq('type', 'customer').eq('is_active', true).order('name');
+      .in('type', ['customer', 'both']).eq('is_active', true).order('name');
     if (cErr) throw cErr;
 
     const { data: relations, error: rErr } = await supabase
@@ -480,7 +621,49 @@ async function renderSalesPartners() {
     const salesMap = Object.fromEntries(salesUsers.map(u => [u.id, u]));
     const custMap  = Object.fromEntries(customers.map(c => [c.id, c]));
 
-    let html = '<table style="width:100%;border-collapse:collapse;font-size:13px;">';
+    // v11.168 — dropdown "Tambah Relasi" HANYA memuat pelanggan yang BELUM
+    // punya relasi (belum ada baris di sales_partners, sales mana pun).
+    // Sebelumnya semua customer aktif ditampilkan sehingga daftarnya sangat
+    // panjang dan sulit dipilih. Pelanggan yang sudah punya relasi cukup
+    // dihapus dulu relasinya bila ingin ditautkan ke sales lain.
+    const relatedPartnerIds = new Set(relations.map(r => Number(r.partner_id)));
+    const availableCustomers = customers.filter(c => !relatedPartnerIds.has(Number(c.id)));
+    const canAdd = availableCustomers.length > 0;
+
+    // v11.168 — opsi dropdown pelanggan diambil dari availableCustomers
+    // (hanya yang belum punya relasi). Bila tidak ada sisa, dropdown dan
+    // tombol dinonaktifkan supaya tidak bisa menambah relasi ganda.
+    const custOptionsHtml = canAdd
+      ? '<option value="">— pilih pelanggan —</option>'
+        + availableCustomers.map(c =>
+            `<option value="${c.id}">${esc(c.code ? `${c.code} — ${c.name}` : c.name)}</option>`
+          ).join('')
+      : '<option value="">— semua pelanggan sudah punya relasi —</option>';
+
+    // v11.168.1 — form Tambah Relasi dipindah ke ATAS daftar relasi
+    // (permintaan pemilik: tidak perlu scroll melewati tabel yang panjang).
+    const formHtml = `
+      <div style="margin-bottom:16px;padding:12px;background:#f9fafb;border-radius:8px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+          <select id="newSalesId" style="padding:8px;border:1px solid #d0d5dd;border-radius:6px;">
+            <option value="">— pilih sales —</option>
+            ${salesUsers.map(u => `<option value="${u.id}">${esc(u.full_name || u.email)}</option>`).join('')}
+          </select>
+          <select id="newPartnerId" style="padding:8px;border:1px solid #d0d5dd;border-radius:6px;"
+                  ${canAdd ? '' : 'disabled'}>
+            ${custOptionsHtml}
+          </select>
+        </div>
+        <button class="btn btn-primary" style="padding:8px 14px;font-size:13px;" id="saveRelationBtn"
+                ${canAdd ? '' : 'disabled'}>Tambah Relasi</button>
+        <div style="margin-top:8px;font-size:12px;color:#6b7280;">
+          ${canAdd
+            ? `Menampilkan ${availableCustomers.length} pelanggan yang belum punya relasi (dari ${customers.length} customer aktif).`
+            : 'Semua customer aktif sudah punya relasi sales.'}
+        </div>
+      </div>`;
+
+    let html = formHtml + '<table style="width:100%;border-collapse:collapse;font-size:13px;">';
     html += '<thead><tr style="background:#f9fafb;">'
           + '<th style="padding:8px;text-align:left;">Sales</th>'
           + '<th style="padding:8px;text-align:left;">Pelanggan</th>'
@@ -490,10 +673,12 @@ async function renderSalesPartners() {
       const s = salesMap[r.sales_id];
       const c = custMap[r.partner_id];
       if (!s || !c) return '';
+      // Partner lama bisa `code` NULL → tampilkan nama saja, tanpa " — " menggantung.
+      const cLabel = esc(c.code ? `${c.code} — ${c.name}` : c.name);
       return `
         <tr style="border-bottom:1px solid #eef0f3;">
           <td style="padding:8px;">${esc(s.full_name || s.email)}</td>
-          <td style="padding:8px;">${esc(c.code || '')} — ${esc(c.name)}</td>
+          <td style="padding:8px;">${cLabel}</td>
           <td style="padding:8px;text-align:center;">
             <button class="btn btn-danger" style="padding:4px 10px;font-size:12px;"
                     data-del="${r.id}">Hapus</button>
@@ -501,21 +686,6 @@ async function renderSalesPartners() {
         </tr>`;
     }).join('') || '<tr><td colspan="3" style="padding:16px;text-align:center;color:#9ca3af;">Belum ada relasi</td></tr>';
     html += '</tbody></table>';
-
-    html += `
-      <div style="margin-top:16px;padding:12px;background:#f9fafb;border-radius:8px;">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
-          <select id="newSalesId" style="padding:8px;border:1px solid #d0d5dd;border-radius:6px;">
-            <option value="">— pilih sales —</option>
-            ${salesUsers.map(u => `<option value="${u.id}">${esc(u.full_name || u.email)}</option>`).join('')}
-          </select>
-          <select id="newPartnerId" style="padding:8px;border:1px solid #d0d5dd;border-radius:6px;">
-            <option value="">— pilih pelanggan —</option>
-            ${customers.map(c => `<option value="${c.id}">${esc(c.code || '')} — ${esc(c.name)}</option>`).join('')}
-          </select>
-        </div>
-        <button class="btn btn-primary" style="padding:8px 14px;font-size:13px;" id="saveRelationBtn">Tambah Relasi</button>
-      </div>`;
 
     wrap.innerHTML = html;
 
@@ -628,7 +798,6 @@ async function renderBank() {
     return;
   }
 
-  // Isi dropdown akun COA
   const coa = await listBankCoaAccounts();
   const sel = document.getElementById('bankCoaSelect');
   sel.innerHTML = '<option value="">— pilih akun —</option>' +
@@ -639,6 +808,107 @@ async function renderBank() {
   }
 
   await renderBankList();
+  await renderPlafonList();
+}
+
+// ============================================================
+// PLAFON REKENING KORAN (overdraft) PER AKUN
+// ------------------------------------------------------------
+// Nilai disimpan di accounts.plafon_rk + accounts.plafon_rk_currency
+// (SQL-v11.35). Bisa diubah kapan saja tanpa deploy — dashboard langsung
+// memakai nilai terbaru untuk peringatan pemakaian plafon.
+// ============================================================
+async function renderPlafonList() {
+  const wrap = document.getElementById('plafonList');
+  if (!wrap) return;
+  wrap.innerHTML = '<div style="color:#9ca3af;font-size:13px;">Memuat...</div>';
+
+  try {
+    const list = await listPlafonRkAccounts();
+    const bisa = !!bankPerms.manage;
+    const belumMigrasi = list.some(a => a.plafon_tersedia === false);
+
+    wrap.innerHTML = `
+      ${belumMigrasi ? `<div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;
+          background:#fef3c7;color:#92400e;font-size:12px;font-weight:600;">
+        Kolom plafon belum ada di database. Jalankan
+        <code>SQL/SQL-v11.35-plafon-rk-per-akun.sql</code> di Supabase SQL Editor dulu.
+      </div>` : ''}
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead>
+          <tr style="background:#f9fafb;">
+            <th style="padding:8px;text-align:left;">Akun</th>
+            <th style="padding:8px;text-align:right;">Nilai Plafon</th>
+            <th style="padding:8px;text-align:left;">Mata Uang</th>
+            <th style="padding:8px;text-align:center;">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(a => `
+            <tr style="border-bottom:1px solid #eef0f3;">
+              <td style="padding:8px;">
+                <span style="font-family:monospace;color:#6b7280;">${esc(a.code)}</span>
+                ${esc(a.name)}
+                ${a.is_active === false ? '<span style="color:#9ca3af;font-size:11px;"> (nonaktif)</span>' : ''}
+              </td>
+              <td style="padding:8px;text-align:right;">
+                <input type="number" min="0" step="0.01" inputmode="decimal"
+                       data-plafon-amount="${esc(a.code)}"
+                       value="${a.plafon_rk === null || a.plafon_rk === undefined ? '' : Number(a.plafon_rk)}"
+                       placeholder="0" ${bisa && a.id ? '' : 'disabled'}
+                       style="width:180px;padding:6px 8px;text-align:right;">
+              </td>
+              <td style="padding:8px;">
+                <select data-plafon-currency="${esc(a.code)}" ${bisa && a.id ? '' : 'disabled'}
+                        style="padding:6px 8px;">
+                  ${['IDR', 'USD'].map(c => `
+                    <option value="${c}" ${String(a.plafon_rk_currency || 'IDR').toUpperCase() === c ? 'selected' : ''}>${c}</option>
+                  `).join('')}
+                </select>
+              </td>
+              <td style="padding:8px;text-align:center;">
+                ${bisa && a.id ? `
+                  <button class="btn btn-primary" style="padding:4px 10px;font-size:12px;"
+                          data-save-plafon="${esc(a.code)}">Simpan</button>
+                ` : '<span style="color:#9ca3af;font-size:12px;">—</span>'}
+              </td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+      <div style="font-size:11px;color:#6b7280;margin-top:8px;line-height:1.5;">
+        Saldo minus akun ini dibaca dashboard sebagai hutang bank.
+        Plafon valas (USD) dibandingkan dengan hutang valas, bukan rupiah buku besar.
+      </div>`;
+
+    if (!bisa) return;
+
+    wrap.querySelectorAll('[data-save-plafon]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const code = btn.dataset.savePlafon;
+        const amountEl = wrap.querySelector(`[data-plafon-amount="${code}"]`);
+        const curEl = wrap.querySelector(`[data-plafon-currency="${code}"]`);
+        if (!amountEl || !curEl) return;
+
+        const raw = String(amountEl.value || '').trim();
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan...';
+        try {
+          await updateAccountPlafon(code, {
+            amount: raw === '' ? null : Number(raw),
+            currency: curEl.value
+          });
+          toast(`✓ Plafon ${code} tersimpan`);
+        } catch (err) {
+          toast('Gagal: ' + (err.message || err), true);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Simpan';
+        }
+      });
+    });
+  } catch (err) {
+    wrap.innerHTML = `<div style="color:#b91c1c;font-size:13px;">${esc(err.message)}</div>`;
+  }
 }
 
 async function renderBankList() {
@@ -818,7 +1088,7 @@ async function renderPeriods() {
               <td style="padding:8px;font-weight:600;">${monthNames[p.month-1]} ${p.year}</td>
               <td style="padding:8px;">${esc(p.notes || '—')}</td>
               <td style="padding:8px;">${esc(p.profiles?.full_name || p.profiles?.email || '—')}</td>
-              <td style="padding:8px;color:#6b7280;">${new Date(p.locked_at).toLocaleDateString('id-ID')}</td>
+              <td style="padding:8px;color:#6b7280;">${esc(fmtTgl(p.locked_at, String(p.locked_at || '')))}</td>
               <td style="padding:8px;text-align:center;">
                 <button class="btn btn-danger" style="padding:4px 10px;font-size:12px;"
                         data-unlock="${p.id}" data-period="${monthNames[p.month-1]} ${p.year}">

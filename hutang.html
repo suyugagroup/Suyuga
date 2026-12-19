@@ -7,12 +7,11 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>💸</text></svg>">
   <link rel="stylesheet" href="./css/style.css">
 </head>
-<body>
+<body class="freeze-head">
   <div class="container">
     <div class="topbar">
       <h1>Hutang</h1>
       <div style="display:flex;align-items:center;gap:8px;">
-        <span id="roleBadge" style="font-size:12px;color:#6b7280;"></span>
         <button class="btn btn-danger" id="logoutBtn">Keluar</button>
       </div>
     </div>
@@ -22,6 +21,7 @@
     <div class="tabs">
       <button data-tab="invoice" class="active">Invoice</button>
       <button data-tab="payment">Pembayaran</button>
+      <button data-tab="plan">Rencana Bayar</button>
       <button data-tab="aging">Aging</button>
       <button data-tab="clearing">Clearing</button>
     </div>
@@ -123,7 +123,9 @@
         <h3 style="margin-top:0;font-size:16px;">Tambah Pembayaran Hutang</h3>
         <p style="font-size:13px;color:#6b7280;margin-top:0;">
           Satu pembayaran bisa melunasi beberapa invoice sekaligus (currency harus sama).
-          Untuk USD, isi <b>kurs beli</b> sesuai rate realisasi dari bank.
+          Untuk USD, <b>Kurs Buku</b> = kurs rata-rata stok USD di rekening sumber.
+          Nilainya terisi otomatis dari buku besar dan boleh diubah manual
+          (mis. bila ingin memakai kurs tertentu).
         </p>
 
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
@@ -145,14 +147,17 @@
             </select>
           </div>
           <div class="form-row" id="pFxWrap" style="flex:1;min-width:160px;margin:0;display:none;">
-            <label for="pFxRate">Kurs Beli USD <span style="color:#dc2626;">*</span></label>
-            <input type="number" id="pFxRate" class="input" step="0.0001" min="0" placeholder="mis. 16700">
+            <label for="pFxRate">Kurs Buku USD <span style="color:#dc2626;">*</span></label>
+            <input type="number" id="pFxRate" class="input" step="0.0001" min="0" placeholder="otomatis">
           </div>
           <div class="form-row" style="flex:2;min-width:180px;margin:0;">
             <label for="pNote">Catatan</label>
             <input type="text" id="pNote" class="input" placeholder="(opsional)">
           </div>
         </div>
+
+        <div id="pFxHint"
+             style="display:none;font-size:11px;color:#6b7280;line-height:1.4;margin-top:6px;"></div>
 
         <div style="margin-top:16px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -182,7 +187,7 @@
           </div>
           <div style="margin-top:8px;display:flex;gap:24px;justify-content:flex-end;font-size:13px;flex-wrap:wrap;">
             <div>Total (<span id="payTotalCur">IDR</span>): <b id="payTotalAmount">0</b></div>
-            <div>Estimasi IDR: <b id="payTotalIdr">0</b></div>
+            <div>Nilai Buku IDR: <b id="payTotalIdr">0</b></div>
           </div>
         </div>
 
@@ -223,6 +228,92 @@
           </table>
         </div>
         <div style="margin-top:12px;font-size:12px;color:#6b7280;" id="payTotalInfo"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: RENCANA BAYAR ==================== -->
+    <section id="tab-plan" class="tab-panel" style="display:none;">
+
+      <!-- FORM: masukkan invoice ke antrian -->
+      <div class="card" id="planFormCard" style="display:none;">
+        <h3 style="margin-top:0;font-size:16px;">Masukkan Invoice ke Antrian</h3>
+        <p style="font-size:13px;color:#6b7280;margin-top:0;">
+          Antrian ini hanya pengingat prioritas (tidak membuat jurnal).
+          Nominal boleh parsial (≤ sisa hutang) dan bisa diubah kapan saja.
+          Baris antrian otomatis hilang bila invoice sudah lunas.
+        </p>
+
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="form-row" style="flex:3;min-width:260px;margin:0;">
+            <label for="plInvoice">Invoice <span style="color:#dc2626;">*</span></label>
+            <input type="text" id="plInvSearch" class="input"
+                   placeholder="Cari no invoice / vendor... (Enter = pilih hasil pertama)"
+                   autocomplete="off" style="margin-bottom:6px;">
+            <select id="plInvoice" class="input">
+              <option value="">— pilih invoice —</option>
+            </select>
+            <div id="plInvCount" style="font-size:11px;color:#6b7280;margin-top:4px;"></div>
+            <div id="plInvoiceHint" style="font-size:11px;color:#6b7280;margin-top:2px;"></div>
+          </div>
+          <div class="form-row" style="flex:1;min-width:150px;margin:0;">
+            <label for="plDate">Tanggal Rencana <span style="color:#dc2626;">*</span></label>
+            <input type="date" id="plDate" class="input">
+          </div>
+          <div class="form-row" style="flex:1;min-width:170px;margin:0;">
+            <label for="plAmount">Rencana Bayar (<span id="plCurLabel">IDR</span>) <span style="color:#dc2626;">*</span></label>
+            <input type="text" id="plAmount" class="input" inputmode="decimal" placeholder="boleh parsial">
+          </div>
+          <div class="form-row" style="flex:2;min-width:180px;margin:0;">
+            <label for="plNote">Catatan</label>
+            <input type="text" id="plNote" class="input" placeholder="(opsional)">
+          </div>
+        </div>
+
+        <div class="form-actions" style="margin-top:16px;">
+          <button type="button" class="btn btn-primary" id="plSaveBtn">Tambah ke Antrian</button>
+          <button type="button" class="btn btn-secondary" id="plResetBtn">Reset</button>
+        </div>
+      </div>
+
+      <!-- DAFTAR ANTRIAN -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h3 style="margin:0;font-size:16px;">Antrian Rencana Bayar</h3>
+          <button type="button" class="btn btn-secondary" id="planRefreshBtn"
+                  style="padding:6px 12px;font-size:12px;">Muat ulang</button>
+        </div>
+        <p style="font-size:12px;color:#6b7280;">
+          Antrian <b>selalu</b> diurutkan menurut <b>Tanggal Rencana</b> (tanggal terdekat di atas) —
+          begitu tanggal diubah, baris langsung pindah posisi dan nomor urut menyesuaikan.
+          Tombol ▲▼ hanya menggeser prioritas antar invoice yang <b>tanggal rencananya sama</b>.
+          <b>Grand Total</b> = total kumulatif rencana bayar s/d tanggal baris, dihitung terpisah
+          untuk IDR dan USD.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:64px;">No</th>
+                <th>Invoice</th>
+                <th>Vendor</th>
+                <th>Curr</th>
+                <th>Jatuh Tempo</th>
+                <th class="num">Subtotal</th>
+                <th class="num">Sudah Bayar</th>
+                <th class="num">Sisa</th>
+                <th>Tgl Rencana</th>
+                <th class="num">Rencana Bayar</th>
+                <th class="num">Grand Total</th>
+                <th>Catatan</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-plans">
+              <tr><td colspan="13" style="text-align:center;color:#9ca3af;padding:16px;">Pilih tab Rencana Bayar untuk memuat.</td></tr>
+            </tbody>
+            <tfoot id="tfoot-plans"></tfoot>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -340,10 +431,14 @@
   <!-- Modal Detail Invoice -->
   <div id="detailModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;align-items:center;justify-content:center;padding:16px;">
     <div style="background:#fff;border-radius:10px;max-width:1100px;width:100%;max-height:90vh;overflow:auto;padding:20px;box-shadow:0 4px 24px rgba(0,0,0,.2);">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;">
         <h3 style="margin:0;font-size:16px;" id="detailTitle">Detail Invoice</h3>
-        <button type="button" id="detailCloseBtn"
-                style="background:none;border:none;font-size:22px;cursor:pointer;color:#6b7280;padding:0 6px;">×</button>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button type="button" class="btn btn-primary" id="detailPayBtn"
+                  style="display:none;padding:6px 14px;font-size:13px;">Bayar Hutang Ini</button>
+          <button type="button" id="detailCloseBtn"
+                  style="background:none;border:none;font-size:22px;cursor:pointer;color:#6b7280;padding:0 6px;">×</button>
+        </div>
       </div>
       <div id="detailHeader" style="margin-bottom:12px;"></div>
       <div class="table-wrap">
@@ -364,11 +459,36 @@
           <tbody id="detailLines"></tbody>
         </table>
       </div>
+
+      <!-- v11.66 — Riwayat Pembayaran: tanggal bayar + tautan ke jurnal.
+           Invoice berstatus Paid sebelumnya hanya menampilkan badge status,
+           sehingga tanggal bayar dan jurnal pembayarannya tidak terlihat. -->
+      <div id="detailPaymentsSection" style="margin-top:16px;display:none;">
+        <h4 style="margin:0 0 8px;font-size:14px;">Riwayat Pembayaran</h4>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tanggal Bayar</th>
+                <th>Payment No</th>
+                <th class="num">Jumlah</th>
+                <th class="num">Nilai IDR</th>
+                <th>Rekening</th>
+                <th>Jurnal</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="detailPaymentsBody"></tbody>
+          </table>
+        </div>
+        <div id="detailPaymentsSummary" style="margin-top:8px;font-size:13px;"></div>
+        <div id="detailPaymentsHint" style="margin-top:6px;font-size:12px;color:#6b7280;"></div>
+      </div>
     </div>
   </div>
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="./js/hutang-page.js"></script>
+  <script type="module" src="./js/hutang-page.js?v=11.175"></script>
 </body>
 </html>

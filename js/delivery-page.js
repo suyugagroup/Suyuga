@@ -1,11 +1,23 @@
 // js/delivery-page.js
-// PATCH v7.F4b: tambah tombol "✏️ Edit Nama" (admin+, DO issued)
+// v11.166 — tombol "✏️ Edit Nama" (alias nama di DO) DIHAPUS.
+// Menjual dengan nama lain sekarang lewat item baru + Blending.
 import './input-clear.js';
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess } from './access.js';
 import { hasPermission } from './permissions.js';
-import { markDelivered, cancelDO } from './delivery.js';
+import { markDelivered, cancelDO, updateDODate } from './delivery.js';
 import { supabase } from './supabase-client.js';
+// v11.169 — format tanggal tampilan: dd-mm-yyyy / dd-mmm-yyyy (js/date-format.js)
+import { fmtTgl, fmtTglHari, fmtTglWaktu } from './date-format.js?v=11.175';
+
+// v11.136 — CATATAN DO (delivery_orders.note_do).
+// Tombol "📝 Catatan" untuk gudang/finance/supervisor/admin+ (izin
+// delivery.note). Catatan disimpan lewat RPC set_do_note dan tercetak di
+// Delivery Order. Kolom lama delivery_orders.notes tetap log internal
+// (cancel / void SO / alasan ubah tanggal) dan TIDAK ditimpa dari UI ini.
+const BUILD = 'v11.175';
+document.body.dataset.build = BUILD;
+console.log('[delivery-page] build', BUILD);
 
 function toast(msg, isError = false) {
   const el = document.getElementById('toast');
@@ -30,13 +42,10 @@ function fmtCountdown(sec) {
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
-// --- helper: format timestamp ke "YYYY-MM-DD HH:MM" lokal ---
+// --- helper: format timestamp ke "dd-mm-yyyy HH:MM" lokal (v11.169) ---
 function fmtTs(ts) {
   if (!ts) return '—';
-  const d = new Date(ts);
-  if (isNaN(d.getTime())) return '—';
-  const pad = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return fmtTglWaktu(ts, '—');
 }
 
 // --- RPC: get_do_with_expiry ---
@@ -64,7 +73,8 @@ const state = {
   canCancel: false,
   canPrint: false,
   canReissue: false,
-  canEditName: false,        // v7.F4b
+  canEditDate: false,        // v11.85 — ubah tanggal kirim
+  canNote: false,            // v11.136 — tulis catatan DO (delivery.note)
   filterStatus: '',
   onlyActive: false,
   search: '',
@@ -86,7 +96,8 @@ const state = {
   state.canCancel   = await hasPermission('delivery.cancel');
   state.canPrint    = await hasPermission('delivery.view');
   state.canReissue  = state.canDeliver;
-  state.canEditName = await hasPermission('delivery.edit_display_name');   // v7.F4b
+  state.canEditDate = await hasPermission('delivery.edit_date');           // v11.85
+  state.canNote     = await hasPermission('delivery.note');                // v11.136
 
   await bindFilters();
   await renderList();
@@ -169,10 +180,26 @@ function renderCard(d) {
                           data-print="${d.id}">🖨 Cetak DO</button>`);
   }
 
-  // Invoice — hanya delivered
-  if (state.canPrint && d.status === 'delivered' && d.so_id) {
+  // Invoice — v11.107: BOLEH dicetak sebelum Mark Delivered.
+  // invoice-print.html sudah mengizinkan SO berstatus approved / delivered /
+  // posted (fix v11.85), jadi selama DO belum cancelled invoice tetap bisa
+  // dicetak (mis. dikirim ke pelanggan bersama barangnya).
+  // Stok & jurnal penjualan tetap baru terbentuk saat Mark Delivered.
+  if (state.canPrint && d.so_id && d.status !== 'cancelled') {
+    const invTitle = d.status === 'delivered'
+      ? 'Cetak invoice — barang sudah dikirim, jurnal penjualan sudah terbentuk'
+      : 'Cetak invoice lebih awal — stok & jurnal penjualan baru terbentuk saat Mark Delivered';
     buttons.push(`<button class="btn btn-primary" style="padding:6px 12px;font-size:12px;"
+                          title="${invTitle}"
                           data-invoice="${d.so_id}">🧾 Invoice</button>`);
+  }
+
+  // v11.136 — Catatan DO (gudang/finance/supervisor/admin+), boleh diisi
+  // selama DO belum cancelled (issued / delivered / expired).
+  if (state.canNote && d.status !== 'cancelled') {
+    buttons.push(`<button class="btn btn-secondary" style="padding:6px 12px;font-size:12px;background:#ede9fe;color:#5b21b6;"
+                          title="Tulis catatan yang tercetak di DO"
+                          data-note="${d.id}">📝 Catatan</button>`);
   }
 
   // Issued aktif
@@ -187,10 +214,12 @@ function renderCard(d) {
     }
   }
 
-  // v7.F4b — Edit Nama (admin+, DO issued)
-  if (state.canEditName && d.status === 'issued') {
-    buttons.push(`<button class="btn btn-primary" style="padding:6px 12px;font-size:12px;background:#7c3aed;color:#fff;"
-                          data-edit-name="${d.id}">✏️ Edit Nama</button>`);
+  // v11.166 — tombol Edit Nama DO dihapus (alias nama dihentikan)
+
+  // v11.85 — Ubah tanggal kirim (DO issued)
+  if (state.canEditDate && d.status === 'issued') {
+    buttons.push(`<button class="btn btn-secondary" style="padding:6px 12px;font-size:12px;background:#e0f2fe;color:#075985;"
+                          data-edit-date="${d.id}">📅 Tanggal Kirim</button>`);
   }
 
   // Re-issue — hanya kalau can_reissue=true
@@ -224,7 +253,7 @@ function renderCard(d) {
           <span style="font-size:13px;">SO ${esc(d.so_no || '')} · ${esc(d.partner_name || '')}</span>
         </div>
         <div style="text-align:right;font-size:13px;">
-          <div style="color:#6b7280;font-size:12px;">${esc(d.do_date)}</div>
+          <div style="color:#6b7280;font-size:12px;">Tanggal kirim: <b>${esc(fmtTgl(d.do_date, String(d.do_date || '')))}</b></div>
         </div>
       </div>
       ${expiryHtml}
@@ -248,9 +277,13 @@ function bindCardActions(wrap) {
   wrap.querySelectorAll('[data-reissue]').forEach(btn => {
     btn.addEventListener('click', () => onReissue(Number(btn.dataset.reissue)));
   });
-  // v7.F4b — Edit Nama
-  wrap.querySelectorAll('[data-edit-name]').forEach(btn => {
-    btn.addEventListener('click', () => onEditName(Number(btn.dataset.editName)));
+  // v11.85 — Ubah tanggal kirim
+  wrap.querySelectorAll('[data-edit-date]').forEach(btn => {
+    btn.addEventListener('click', () => onEditDate(Number(btn.dataset.editDate)));
+  });
+  // v11.136 — Catatan DO
+  wrap.querySelectorAll('[data-note]').forEach(btn => {
+    btn.addEventListener('click', () => onNote(Number(btn.dataset.note)));
   });
 }
 
@@ -292,12 +325,12 @@ function stopTick() {
 
 function onPrint(doId) {
   if (!state.canPrint) { toast('Tidak ada akses cetak DO', true); return; }
-  window.open(`./delivery-print.html?id=${doId}`, '_blank');
+  window.open(`./delivery-print.html?id=${doId}&v=11.169`, '_blank');
 }
 
 function onInvoice(soId) {
   if (!state.canPrint) { toast('Tidak ada akses invoice', true); return; }
-  window.open(`./invoice-print.html?id=${soId}`, '_blank');
+  window.open(`./invoice-print.html?id=${soId}&v=11.169`, '_blank');
 }
 
 async function onDeliver(doId) {
@@ -318,7 +351,9 @@ async function onCancel(doId) {
   if (!reason) return;
   try {
     await cancelDO(doId, reason);
-    toast('✓ DO dibatalkan');
+    // v11.127: cancel_do sekarang menerbitkan DO baru untuk SO yang masih
+    // approved (stok dilepas lalu direservasi ulang oleh DO baru).
+    toast('✓ DO dibatalkan — DO baru sudah diterbitkan untuk SO ini');
     await renderList();
   } catch (err) {
     toast('Gagal: ' + (err.message || err), true);
@@ -337,8 +372,171 @@ async function onReissue(doId) {
   }
 }
 
-// v7.F4b — Edit Nama
-function onEditName(doId) {
-  if (!state.canEditName) { toast('Tidak ada akses edit nama', true); return; }
-  window.open(`./delivery-edit.html?id=${doId}`, '_blank');
+// v11.166 — onEditName() DIHAPUS bersama halaman delivery-edit.html.
+
+// ============================================================
+// v11.85 — UBAH TANGGAL KIRIM (delivery_orders.do_date)
+// Hanya DO berstatus 'issued'. Alasan wajib (audit log).
+// Tanggal < tanggal SO / periode terkunci / DO delivered -> ditolak RPC
+// update_do_date (SQL-v11.85-ubah-tanggal-do.sql).
+// ============================================================
+function isValidIsoDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00');
+  if (isNaN(d.getTime())) return false;
+  const back = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return back === s;   // menolak tanggal mustahil, mis. 2026-02-31
+}
+
+// v11.169 — "Jumat, 18 Desember 2026" (lewat js/date-format.js)
+function fmtDateId(s) {
+  if (!s) return '—';
+  return fmtTglHari(s, String(s));
+}
+
+async function onEditDate(doId) {
+  if (!state.canEditDate) { toast('Tidak ada akses ubah tanggal kirim', true); return; }
+
+  const d = state.list.find(x => Number(x.id) === Number(doId));
+  if (!d) { toast('DO tidak ditemukan di daftar, muat ulang halaman', true); return; }
+  if (d.status !== 'issued') {
+    toast('Tanggal kirim hanya bisa diubah saat DO issued', true);
+    return;
+  }
+
+  const input = prompt(
+    `Tanggal kirim baru untuk ${d.do_no}\n` +
+    `Format: YYYY-MM-DD (sekarang: ${fmtTgl(d.do_date, String(d.do_date || ''))})`,
+    d.do_date
+  );
+  if (input === null) return;
+
+  const doDate = input.trim();
+  if (!isValidIsoDate(doDate)) {
+    toast('Format tanggal harus YYYY-MM-DD dan tanggalnya valid', true);
+    return;
+  }
+
+  const reason = prompt('Alasan perubahan tanggal (wajib, untuk audit):');
+  if (reason === null) return;
+  if (!reason.trim()) { toast('Alasan perubahan wajib diisi', true); return; }
+
+  const note = prompt(
+    'Catatan DO (opsional, ikut tercetak di DO).\n' +
+    'Kosongkan bila tidak ingin mengubah catatan.',
+    ''
+  );
+  if (note === null) return;
+
+  try {
+    const res = await updateDODate({
+      doId,
+      doDate,
+      reason: reason.trim(),
+      note: note.trim() ? note.trim() : null
+    });
+
+    if (res && res.changed === false) {
+      toast('Tanggal & catatan tidak berubah');
+    } else {
+      toast(`✓ Tanggal kirim ${d.do_no} menjadi ${fmtDateId(doDate)}`);
+    }
+    await renderList();
+  } catch (err) {
+    toast('Gagal: ' + (err.message || err), true);
+  }
+}
+
+// ============================================================
+// v11.136 — CATATAN DO (delivery_orders.note_do)
+// Disimpan lewat RPC set_do_note (guard izin delivery.note + audit).
+// Editor tampil inline di dalam kartu DO, tidak memakai modal.
+// ============================================================
+const NOTE_MAX = 1000;
+
+async function onNote(doId) {
+  if (!state.canNote) { toast('Tidak ada akses menulis catatan DO', true); return; }
+  if (!doId) return;
+
+  const card = document.querySelector(`[data-do-card="${doId}"]`);
+  if (!card) return;
+
+  // Sudah terbuka -> fokuskan saja.
+  const opened = card.querySelector('[data-note-editor]');
+  if (opened) {
+    const ta = opened.querySelector('textarea');
+    if (ta) ta.focus();
+    return;
+  }
+
+  const d = state.list.find(x => Number(x.id) === Number(doId));
+
+  let current = '';
+  try {
+    const { data, error } = await supabase
+      .from('delivery_orders')
+      .select('note_do')
+      .eq('id', doId)
+      .single();
+    if (error) throw error;
+    current = (data && data.note_do) ? data.note_do : '';
+  } catch (err) {
+    toast('Gagal memuat catatan: ' + (err.message || err), true);
+    return;
+  }
+
+  const box = document.createElement('div');
+  box.setAttribute('data-note-editor', '1');
+  box.style.cssText = 'margin-top:8px;padding:8px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:6px;';
+  box.innerHTML = `
+    <label style="display:block;font-size:12px;font-weight:600;color:#374151;margin-bottom:4px;">
+      Catatan DO${d ? ' — ' + esc(d.do_no) : ''}
+      <span style="font-weight:400;color:#6b7280;">(tercetak di DO, maks ${NOTE_MAX} karakter)</span>
+    </label>
+    <textarea class="input" rows="3" maxlength="${NOTE_MAX}"
+              style="width:100%;box-sizing:border-box;font-size:13px;resize:vertical;"
+              placeholder="mis. Kirim Selasa pagi. Drum dimuat terakhir."></textarea>
+    <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center;">
+      <button type="button" class="btn btn-primary" style="padding:6px 12px;font-size:12px;" data-note-save>Simpan Catatan</button>
+      <button type="button" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;" data-note-cancel>Batal</button>
+      <span style="font-size:11px;color:#6b7280;" data-note-hint></span>
+    </div>`;
+  card.appendChild(box);
+
+  const ta   = box.querySelector('textarea');
+  const hint = box.querySelector('[data-note-hint]');
+  const btnSave = box.querySelector('[data-note-save]');
+
+  ta.value = current;
+  const updHint = () => { hint.textContent = `${ta.value.length}/${NOTE_MAX}`; };
+  ta.addEventListener('input', updHint);
+  updHint();
+  ta.focus();
+
+  box.querySelector('[data-note-cancel]').addEventListener('click', () => box.remove());
+
+  btnSave.addEventListener('click', async () => {
+    const teks = ta.value.trim();
+    btnSave.disabled = true;
+    const labelAsli = btnSave.textContent;
+    btnSave.textContent = 'Menyimpan...';
+    try {
+      const { data, error } = await supabase.rpc('set_do_note', {
+        p_do_id: doId,
+        p_note: teks ? teks : null
+      });
+      if (error) throw error;
+      if (data && data.changed === false) toast('Catatan tidak berubah');
+      else toast('✓ Catatan DO disimpan');
+      await renderList();
+    } catch (err) {
+      btnSave.disabled = false;
+      btnSave.textContent = labelAsli;
+      const msg = String((err && err.message) || err);
+      const saran = /could not find the function|schema cache|does not exist/i.test(msg)
+        ? ' — jalankan SQL/SQL-v11.136-note-do-invoice.sql'
+        : '';
+      toast('Gagal: ' + msg + saran, true);
+    }
+  });
 }

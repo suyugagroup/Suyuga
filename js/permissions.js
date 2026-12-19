@@ -15,9 +15,11 @@ async function loadPermissions() {
     try {
       const { data, error } = await supabase.rpc('get_my_permissions');
       if (error) {
+        // JANGAN di-cache: kegagalan jaringan/DNS/RPC harus bisa dicoba ulang.
+        // Kalau di-cache sebagai Set kosong, seluruh sesi jadi "tanpa izin"
+        // (menu & tombol hilang) walau koneksi sudah pulih.
         console.warn('get_my_permissions error:', error.message);
-        cacheSet = new Set();
-        return cacheSet;
+        return new Set();
       }
       cacheSet = new Set((data || []).map(r => r.permission));
       return cacheSet;

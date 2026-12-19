@@ -67,6 +67,17 @@ body {
 .form-row select:focus {
   border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
 }
+
+/* Input/select ringkas di luar .form-row (filter, toolbar tabel).
+   Dipakai antara lain tab Price List & Katalog Sales di inventory.html. */
+.input {
+  padding: 8px 12px; font-size: 14px; color: #1a1a1a;
+  border: 1px solid #d0d5dd; border-radius: 8px; outline: none;
+  background: #fff;
+}
+.input:focus {
+  border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+}
 .form-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 
 /* Tabel */
@@ -75,6 +86,98 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #eef0f3; }
 th { background: #f9fafb; font-weight: 600; font-size: 12px; color: #6b7280; text-transform: uppercase; }
 tbody tr:hover { background: #f9fafb; }
+
+/* Baris tabel yang bisa diklik (mis. Daftar Stok -> Kartu Stok) */
+.row-clickable { cursor: pointer; }
+.row-clickable:hover { background: #eff6ff !important; }
+.row-clickable:focus { outline: 2px solid #93c5fd; outline-offset: -2px; }
+
+/* ---------------------------------------------------------------
+   Payment Request — tabel rincian FORM (payment-request.html #tblFormLines)
+   Kolom dipatok supaya satu baris muat penuh tanpa scroll ke samping.
+   Patokan: 1 karakter = 7px (digit Segoe UI 13px, diukur di browser).
+     Akun       : 131px = 110 + 21  (+3 karakter)
+     Kurs       :  69px =  55 + 14  (+2 karakter)
+     Keterangan : minimal 163px = 198 - 35 (-5 karakter) dan menyerap
+                  sisa lebar tabel; pada layar lebar kolom ini otomatis
+                  menyusut 35px karena Akun & Kurs bertambah 21+14px.
+   `table-layout: fixed` wajib: tanpa itu lebar kolom Akun ditentukan oleh
+   <select> (selebar teks opsi akun terpanjang) dan kolom Kurs oleh lebar
+   default <input type="number">, sehingga keduanya tampak kelewat lebar.
+   --------------------------------------------------------------- */
+#tblFormLines { table-layout: fixed; }
+#tblFormLines th, #tblFormLines td { padding: 8px 6px; }
+#tblFormLines td input,
+#tblFormLines td select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 6px;
+  font-size: 13px;
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  background: #fff;
+}
+#tblFormLines td input:focus,
+#tblFormLines td select:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+}
+#tblFormLines .line-rate,
+#tblFormLines .line-amount { text-align: right; }
+/* Kolom Kurs hanya 69px: sembunyikan spinner agar angka kurs tetap terbaca */
+#tblFormLines .line-rate::-webkit-outer-spin-button,
+#tblFormLines .line-rate::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#tblFormLines .line-rate { -moz-appearance: textfield; appearance: textfield; }
+/* Tombol hapus baris jangan sampai melebarkan kolomnya */
+#tblFormLines .line-del { width: 100%; padding: 5px 6px; font-size: 12px; line-height: 1; }
+
+/* ---------------------------------------------------------------
+   Kartu Stok (modal inventory.html)
+   Header tabel di-freeze supaya nama kolom (Saldo/Harga/Total/…)
+   tetap terlihat saat isi kartu di-scroll ke bawah.
+   Catatan: sticky hanya berlaku di desktop; pada layar <=640px
+   tabel berubah jadi kartu (thead disembunyikan).
+   --------------------------------------------------------------- */
+#itemCardModal .card-table-wrap {
+  max-height: 56vh;
+  overflow: auto;
+  border: 1px solid #eef0f3;
+  border-radius: 8px;
+}
+#itemCardModal thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #f3f4f6;
+  box-shadow: inset 0 -1px 0 #e5e7eb;
+}
+
+/* Toggle satuan qty kartu stok (kg/ltr <-> drum) */
+.card-unit-toggle {
+  display: inline-flex;
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.card-unit-btn {
+  background: #fff;
+  border: 0;
+  border-right: 1px solid #d0d5dd;
+  padding: 6px 14px;
+  font-size: 13px;
+  color: #374151;
+  cursor: pointer;
+}
+.card-unit-btn:last-child { border-right: 0; }
+.card-unit-btn:hover:not(:disabled) { background: #f3f4f6; }
+.card-unit-btn.active {
+  background: #2563eb;
+  color: #fff;
+  font-weight: 600;
+}
+.card-unit-btn:disabled { color: #b0b6bf; cursor: not-allowed; background: #f9fafb; }
 
 /* Tabs */
 .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 2px solid #e5e7eb; flex-wrap: wrap; }
@@ -96,6 +199,20 @@ tbody tr:hover { background: #f9fafb; }
 .toast.show { opacity: 1; transform: translateY(0); }
 .toast.error { background: #dc2626; }
 
+/* Banner gangguan koneksi (DNS / offline) — dipakai js/access.js */
+.conn-banner {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  padding: 10px 16px; font-size: 14px; text-align: center;
+  background: #dc2626; color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+.conn-banner button {
+  background: #fff; color: #dc2626; border: none; border-radius: 6px;
+  padding: 4px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+  white-space: nowrap;
+}
+.conn-banner button:hover { background: #fee2e2; }
+
 /* Mobile: ubah tabel jadi card */
 @media (max-width: 640px) {
   table, thead, tbody, tr, th, td { display: block; }
@@ -103,7 +220,44 @@ tbody tr:hover { background: #f9fafb; }
   tr { background: #fff; margin-bottom: 10px; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.05); padding: 12px; }
   td { border: none; padding: 6px 0; display: flex; justify-content: space-between; gap: 12px; }
   td::before { content: attr(data-label); font-weight: 600; color: #6b7280; font-size: 12px; }
+  /* Sel yang isinya field (mis. tabel alokasi hutang): field mengisi sisa lebar
+     supaya tidak gepeng di samping label. */
+  td > input, td > select { flex: 1; min-width: 0; }
 }
+
+/* v11.92 — form Partner di Master: kolom "repeat(auto-fit, minmax(140px,1fr))"
+   menghasilkan 2 kolom sempit di HP (360px) sehingga label Alamat 1/2/3
+   terpotong. Paksa satu kolom, sama seperti perbaikan form Sales Order. */
+@media (max-width: 640px) {
+  #form-partner .grid { grid-template-columns: 1fr !important; }
+}
+
+/* v11.92 — pratinjau data pelanggan yang akan tercetak di Invoice & DO
+   (form Sales Order). Dropdown tetap pendek; kelengkapan data dilihat di sini. */
+.partner-preview {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px solid #e5e7eb;
+  border-left: 3px solid #2563eb;
+  border-radius: 4px;
+  background: #f8fafc;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #374151;
+}
+.partner-preview-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: #6b7280;
+  margin-bottom: 2px;
+}
+.partner-preview-name { font-weight: 700; color: #111827; }
+.partner-preview-line { color: #4b5563; }
+.partner-preview-empty { color: #b45309; font-style: italic; }
+
+@media print { .partner-preview { display: none !important; } }
 
 /* ==== Form Jurnal ==== */
 .journal-lines {
@@ -118,9 +272,85 @@ tbody tr:hover { background: #f9fafb; }
   padding: 10px; background: #f9fafb; border-radius: 8px;
 }
 
+/* Khusus form jurnal: akun | partner | valuta | kurs | debit | kredit | rupiah | hapus */
+/* Lebar kolom mengikuti panjang teksnya supaya satu baris jurnal tetap utuh:
+   "— pilih akun —" (12 karakter), "— (opsional) —" (10), "IDR" (3), kurs (5).
+   Sisa lebar diberikan ke Debit/Kredit agar tidak pecah jadi dua baris. */
+#journalLines .line-row {
+  grid-template-columns:
+    minmax(0, 150px)   /* Akun    */
+    minmax(0, 104px)   /* Partner */
+    minmax(0, 70px)    /* Valuta  */
+    minmax(0, 84px)    /* Kurs    */
+    minmax(0, 1fr)     /* Debit   */
+    minmax(0, 1fr)     /* Kredit  */
+    minmax(0, 128px)   /* Rupiah  */
+    36px;
+}
+/* Field sempit: rapatkan padding supaya teks pilihan tetap terbaca */
+#journalLines .line-row select,
+#journalLines .line-row input {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+/* v11.53 — kolom Keterangan per baris jurnal: selebar baris, di bawah angka.
+   Baris memakai grid 8 kolom (akun..hapus), jadi elemen ini dibuat
+   grid-column 1 / -1 supaya turun ke baris baru tanpa mengubah lebar kolom. */
+#journalLines .line-row .lf-memo { grid-column: 1 / -1; }
+
+.line-row .lf { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.line-row .lf > label {
+  font-size: 11px; font-weight: 600; color: #6b7280; letter-spacing: .2px;
+}
+.line-row .line-rate:disabled {
+  background: #eef0f3; color: #6b7280; cursor: not-allowed;
+}
+.line-row .line-base {
+  display: block; text-align: right; font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 9px 8px; background: #eef2ff; border-radius: 6px;
+  color: #1e3a8a; font-weight: 600; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.line-row .line-base.base-zero { color: #9ca3af; font-weight: 500; }
+.line-row .line-base.base-credit { color: #b45309; }
+
 .line-row input, .line-row select {
   width: 100%; padding: 8px 10px; font-size: 13px;
   border: 1px solid #d0d5dd; border-radius: 6px;
+}
+
+/* v11.67 — kunci akun pada baris Edit Jurnal.
+   Selama terkunci, <select class="line-account"> disembunyikan dan diganti chip
+   teks (.acc-chip); dropdown baru muncul setelah chip diklik, jadi tidak ada
+   lagi akun yang berubah karena dropdown terbuka / scroll mouse. */
+.line-row .acc-box {
+  display: flex; flex-direction: column; gap: 3px; min-width: 0;
+}
+.line-row .acc-chip {
+  width: 100%; text-align: left; cursor: pointer;
+  padding: 9px 8px; font-size: 12px; font-weight: 600;
+  background: #eef2ff; color: #1e3a8a;
+  border: 1px dashed #a5b4fc; border-radius: 6px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.line-row .acc-chip:hover { background: #e0e7ff; border-color: #6366f1; }
+.line-row .acc-chip.acc-chip-changed {
+  background: #fef3c7; color: #92400e;
+  border: 1px solid #f59e0b;
+}
+.line-row .acc-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.line-row .acc-actions button {
+  flex: 1 1 auto; padding: 3px 6px; font-size: 11px; line-height: 1.4;
+  border-radius: 5px; border: 1px solid #d0d5dd; background: #fff;
+  color: #374151; cursor: pointer; white-space: nowrap;
+}
+.line-row .acc-actions .acc-lock {
+  border-color: #a5b4fc; background: #eef2ff; color: #3730a3; font-weight: 600;
+}
+.line-row .acc-actions .acc-revert {
+  border-color: #f59e0b; background: #fffbeb; color: #92400e; font-weight: 600;
 }
 
 .line-row .line-remove {
@@ -138,6 +368,44 @@ tbody tr:hover { background: #f9fafb; }
 .journal-summary .balance-ok { color: #059669; font-weight: 600; }
 .journal-summary .balance-bad { color: #dc2626; font-weight: 600; }
 
+.journal-summary .sum-left { display: flex; flex-direction: column; gap: 5px; }
+.journal-summary .sum-cur { display: flex; gap: 8px; flex-wrap: wrap; }
+.journal-summary .sum-cur-item {
+  background: #e0e7ff; color: #3730a3; border-radius: 6px;
+  padding: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.journal-summary .sum-base { font-size: 14px; }
+/* v11.137 — blok "Perhitungan PPN" pada form Sales Order (harga include PPN).
+   Hanya tampil saat Perlakuan PPN = "Harga sudah termasuk PPN"; isinya murni
+   administrasi pajak (DPP & PPN di dalam harga jual). */
+.so-ppn-calc {
+  border: 1px solid #bfdbfe; border-radius: 8px; overflow: hidden;
+  background: #fff;
+}
+.so-ppn-calc-head {
+  background: #eff6ff; color: #1e40af; font-weight: 600;
+  font-size: 13px; padding: 7px 12px;
+}
+.so-ppn-calc-body {
+  padding: 10px 12px; font-size: 13px; color: #374151;
+  display: flex; flex-direction: column; gap: 5px;
+}
+.so-ppn-calc-row {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: 12px; font-variant-numeric: tabular-nums;
+}
+.so-ppn-calc-row.total {
+  border-top: 1px dashed #bfdbfe; margin-top: 3px; padding-top: 7px;
+  font-weight: 700; color: #1e40af;
+}
+.so-ppn-calc-note { font-size: 11px; color: #6b7280; line-height: 1.5; }
+@media (max-width: 640px) {
+  .so-ppn-calc-row { flex-direction: column; gap: 2px; }
+  .so-ppn-calc-row span:last-child { font-weight: 600; }
+}
+
+
+
 .journal-list-item {
   padding: 10px 0; border-bottom: 1px solid #eef0f3;
   font-size: 14px;
@@ -146,12 +414,17 @@ tbody tr:hover { background: #f9fafb; }
 .journal-list-item .meta { color: #6b7280; font-size: 12px; }
 
 @media (max-width: 700px) {
-  .line-row {
+  /* #journalLines dipakai juga di sini supaya menang dari aturan lebar kolom
+     di atas (specificity ID), jadi di layar kecil baris tetap 2 kolom. */
+  .line-row,
+  #journalLines .line-row {
     grid-template-columns: 1fr 1fr;
     gap: 6px;
   }
   .line-row .line-account,
-  .line-row .line-partner {
+  .line-row .line-partner,
+  .line-row .lf-account,
+  .line-row .lf-partner {
     grid-column: 1 / -1;
   }
   .line-row .line-remove {
@@ -190,6 +463,185 @@ tbody tr:hover { background: #f9fafb; }
 .badge-equity    { background: #fef3c7; color: #92400e; }
 .badge-revenue   { background: #d1fae5; color: #065f46; }
 .badge-expense   { background: #fce7f3; color: #9f1239; }
+
+/* ==== Buku Besar (reports.html tab bb) ====
+   Kolom Tanggal / Valuta / Kurs isinya pendek, jadi dipatok lebarnya
+   supaya kolom Keterangan & rupiah tidak tergeser. */
+.tbl-ledger th, .tbl-ledger td { padding: 8px; }
+.tbl-ledger th.col-date, .tbl-ledger td.col-date { width: 86px; white-space: nowrap; }
+.tbl-ledger th.col-cur,  .tbl-ledger td.col-cur  { width: 54px; }
+.tbl-ledger th.col-rate, .tbl-ledger td.col-rate { width: 80px; white-space: nowrap; }
+
+/* ==== Aksi jurnal dari Buku Besar (v11.34) ====
+   Tombol kecil Edit/Reversal/Hapus ada di halaman Jurnal; di sini hanya
+   tombol pembuka ("Kelola") + hapus cepat superadmin. Container tombol
+   memakai .row-actions yang sudah ada (lihat bagian Rekonsiliasi Bank).
+   CATATAN: .row-actions global punya min-width 150px, sedangkan lebar sel
+   dikurangi padding hanya ±134px -> tombol terakhir meluber ke kanan dan
+   terpotong oleh .ledger-scroll ("Hap"). Karena itu min-width direset dan
+   .col-act dilebarkan; kalau tetap tidak muat, .row-actions membungkus
+   tombol ke baris kedua (flex-wrap), tidak memotong teks. */
+.btn.btn-xs { padding: 4px 10px; font-size: 12px; font-weight: 600; border-radius: 6px; }
+a.btn { display: inline-block; text-decoration: none; text-align: center; }
+.tbl-ledger th.col-act, .tbl-ledger td.col-act { width: 168px; white-space: nowrap; }
+.tbl-ledger .col-act .row-actions { min-width: 0; justify-content: flex-start; }
+.tbl-ledger .col-act .btn { flex: 0 0 auto; }
+.tbl-ledger tr.row-focus td { background: #fffbeb; }
+.tbl-ledger tr.row-focus td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+
+/* ==== Buku Besar: header tabel dibekukan (v11.34) ====
+   .table-wrap hanya mengatur overflow-x sehingga judul kolom ikut hilang
+   saat daftar digulir. Di sini wadah diberi tinggi maksimum + overflow:auto
+   supaya <thead> bisa position: sticky (pola sama dengan Kartu Stok di
+   inventory.html). Baris TOTAL (tfoot) ikut ditempel di bawah. */
+.ledger-scroll {
+  max-height: 64vh;
+  overflow: auto;
+  border: 1px solid #eef0f3;
+  border-radius: 8px;
+  overscroll-behavior: contain;
+}
+.tbl-ledger thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #f3f4f6;
+  box-shadow: inset 0 -1px 0 #e5e7eb;
+}
+.tbl-ledger tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #f9fafb;
+  box-shadow: inset 0 1px 0 #d0d5dd;
+}
+@media (max-width: 640px) {
+  /* <=640px tabel berubah jadi kartu (thead disembunyikan), jadi biarkan
+     mengalir biasa — jangan dipotong kotak bertinggi maksimum.
+
+     v11.95 — PERBAIKAN "Buku Besar tidak bisa scroll di HP":
+     dulu hanya max-height yang dimatikan, sehingga kotak tetap punya
+     `overflow: auto` + `overscroll-behavior: contain`. Di HP kotak itu
+     TIDAK bisa digulir vertikal (tingginya mengikuti isi), jadi gestur
+     swipe di atas tabel ditelan kotak tersebut dan tidak pernah diteruskan
+     ke halaman -> layar terasa beku. Sekarang di layar kecil Buku Besar
+     digulir oleh HALAMAN: tidak ada kotak gulir dalam, tidak ada sticky,
+     dan chaining gulir dibuka. */
+  .ledger-scroll {
+    max-height: none;
+    border: 0;
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
+  .tbl-ledger thead th,
+  .tbl-ledger tfoot td { position: static; box-shadow: none; }
+  /* <tfoot> tidak ikut aturan global (yang hanya menyebut table/thead/
+     tbody/tr/th/td), jadi diubah sendiri supaya baris TOTAL ikut jadi kartu. */
+  .tbl-ledger tfoot,
+  .tbl-ledger tfoot tr,
+  .tbl-ledger tfoot td { display: block; }
+  /* Isi sel (no jurnal / keterangan / angka panjang) tidak boleh melebarkan
+     kartu, kalau tidak muncul gulir ke samping di HP.
+     break-word = cadangan untuk Safari lama yang belum kenal `anywhere`. */
+  .tbl-ledger td {
+    min-width: 0;
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+  .tbl-ledger td::before { flex: 0 0 auto; }
+  /* Di mode kartu, lebar kolom patokan (px) tidak berlaku lagi — biarkan
+     label + nilai mengisi lebar baris supaya tidak ada yang meluber. */
+  .tbl-ledger th.col-date, .tbl-ledger td.col-date,
+  .tbl-ledger th.col-cur,  .tbl-ledger td.col-cur,
+  .tbl-ledger th.col-rate, .tbl-ledger td.col-rate,
+  .tbl-ledger th.col-act,  .tbl-ledger td.col-act { width: auto; }
+}
+/* ==== Buku Besar di perangkat sentuh (v11.95) ====
+   Di layar >640px (tablet / HP landscape) kotak tabel tetap dibatasi 64vh
+   dan memang digulir dari dalam kotak. Masalahnya `overscroll-behavior:
+   contain` menahan gestur begitu kotak mentok, sehingga HALAMAN tidak ikut
+   bergulir dan pemakai merasa macet. Untuk perangkat sentuh chaining dibuka
+   kembali; gulir di dalam kotak tetap normal. */
+@media (hover: none) and (pointer: coarse) {
+  .ledger-scroll { overscroll-behavior: auto; }
+}
+
+/* ==== v11.139 — Judul kolom tabel yang panjang: SATU mekanisme opt-in ====
+   Masalah yang berulang di proyek ini (Buku Besar v11.34, Piutang/Hutang/
+   Inventory v11.35, laporan lain): `.table-wrap` di baris 84 hanya punya
+   `overflow-x: auto`. Wadah itu menjadi scroll container, tetapi TIDAK
+   dibatasi tingginya, sehingga <thead> ikut tergulir ke atas dan judul
+   kolom "hilang" saat isinya panjang.
+
+   Dua perbaikan lama tidak bisa dipakai ulang di semua tempat:
+     - `body.freeze-head .tab-panel .table-wrap` (baris 706) hanya untuk
+       halaman BERTAB, dan SENGAJA tidak menyentuh modal;
+     - `.ledger-scroll` (baris 497) hanya untuk Buku Besar.
+   Jadi tabel di luar tab — mis. baris item Sales Order (sales-order.html)
+   — tidak pernah ikut terbantu. Menggeneralisasi selector lama akan
+   mengubah tabel/modal di halaman lain (masalah baru), karena itu kelas
+   baru di bawah ini SENGAJA opt-in: pakai `<div class="table-wrap
+   scroll-head">` hanya di halaman yang butuh. Halaman lain tidak berubah.
+   v11.140 — dipakai juga oleh panel "Lihat detail" di halaman Approval
+   (wrapper-nya dulu div inline `overflow-x:auto` di
+   js/approval-page.js, tidak kena selector mana pun).
+
+   Aman karena:
+     - `max-height` hanya memotong kalau isinya memang lebih tinggi, jadi
+       tabel pendek tampil persis seperti sebelumnya;
+     - tidak menambah border/radius/catatan visual lain;
+     - <=640px dimatikan, sebab di lebar itu tabel sudah berubah jadi kartu
+       (blok "Mobile: ubah tabel jadi card", baris 217) dan kotak gulir
+       bertinggi tetap membuat gestur HP terasa macet (kasus v11.95);
+     - @media print mengembalikan semuanya supaya hasil cetak tidak
+       terpotong/berjudul kolom ganda. */
+.scroll-head {
+  max-height: 60vh;
+  overflow: auto;
+}
+.scroll-head > table > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background-color: #f3f4f6;
+  box-shadow: inset 0 -1px 0 #e5e7eb;
+}
+@media (max-width: 640px) {
+  /* Kembalikan PERSIS perilaku `.table-wrap` semula (hanya gulir mendatar,
+     tinggi mengikuti isi) supaya di HP tidak ada kotak gulir vertikal. */
+  .scroll-head {
+    max-height: none;
+    overflow-x: auto;
+  }
+  .scroll-head > table > thead th {
+    position: static;
+    box-shadow: none;
+  }
+}
+@media print {
+  .scroll-head {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .scroll-head > table > thead th {
+    position: static;
+    box-shadow: none;
+  }
+}
+
+@media print {
+  .ledger-scroll {
+    max-height: none !important; overflow: visible !important; border: 0;
+  }
+  .tbl-ledger thead th, .tbl-ledger tfoot td {
+    position: static; box-shadow: none;
+  }
+}
+.journal-list-item.focus {
+  background: #fffbeb; border-left: 3px solid #f59e0b;
+  border-radius: 6px; padding-left: 10px;
+}
+
 
 /* ==== Laba Rugi & Neraca ==== */
 .report-section-title {
@@ -250,3 +702,597 @@ tbody tr:hover { background: #f9fafb; }
   flex: 1;
   min-width: 0;
 }
+
+/* ==== Rekonsiliasi Bank ==== */
+/* Sel aksi berisi beberapa tombol (Tautkan / Lepas / Abaikan / Batal).
+   Dibuat flex-wrap + nowrap per tombol supaya tidak terpotong ("Ab..."). */
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+  min-width: 150px;
+}
+.row-actions .btn { white-space: nowrap; }
+/* ==== Hutang → Rencana Bayar (SQL-v11.33) ==== */
+.plan-seq { white-space: nowrap; }
+.plan-num { display: inline-block; min-width: 18px; font-weight: 700; color: #111827; }
+.plan-move { display: inline-flex; flex-direction: column; gap: 2px; vertical-align: middle; margin-left: 4px; }
+.plan-move-btn {
+  width: 22px; height: 18px; line-height: 1; padding: 0;
+  border: 1px solid #d0d5dd; background: #f9fafb; color: #374151;
+  border-radius: 4px; font-size: 9px; cursor: pointer;
+}
+.plan-move-btn:hover:not(:disabled) { background: #e8f0fe; border-color: #2563eb; color: #2563eb; }
+.plan-move-btn:disabled { opacity: .35; cursor: not-allowed; }
+#tbody-plans .plan-date-input {
+  width: 130px; padding: 4px 6px; border: 1px solid #d0d5dd;
+  border-radius: 5px; font-size: 12px;
+}
+#tbody-plans .plan-amount-input {
+  width: 120px; padding: 4px 6px; border: 1px solid #d0d5dd;
+  border-radius: 5px; font-size: 12px; text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#tbody-plans .plan-date-input:focus,
+#tbody-plans .plan-amount-input:focus {
+  outline: none; border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, .15);
+}
+.plan-grand { font-weight: 600; color: #111827; }
+.btn-plan-del {
+  background: #fee2e2; color: #991b1b; border: none; border-radius: 5px;
+  padding: 4px 8px; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.btn-plan-del:hover { background: #fecaca; }
+#tfoot-plans td { padding: 8px; font-size: 12px; border-top: 2px solid #e5e7eb; }
+@media print {
+  #tab-plan .plan-move, #tab-plan .btn-plan-del, #tab-plan #planFormCard { display: none !important; }
+}
+
+/* ==== Freeze header tabel: Piutang / Hutang / Inventory (v11.35) ====
+   `.table-wrap` hanya punya overflow-x, sehingga judul kolom ikut hilang
+   saat daftar digulir ke bawah. Di sini (khusus halaman ber-body
+   class="freeze-head") wadah tabel diberi tinggi maksimum + overflow:auto
+   supaya <thead> bisa position: sticky — pola sama dengan Buku Besar
+   (.ledger-scroll) dan Kartu Stok (#itemCardModal).
+   CATATAN CAKUPAN:
+     - Selector dibatasi `.tab-panel` + body.freeze-head, jadi halaman lain
+       (master/reports/settings/rekonsiliasi-bank) tidak berubah.
+     - Modal (#detailModal / #itemCardModal / #unitsModal) ada di luar
+       .tab-panel sehingga tidak kena; modal tetap pakai scroll sendiri.
+     - max-height memakai viewport: tabel pendek tidak terpotong (max-height
+       hanya berlaku bila isinya lebih tinggi), dan pada layar <=640px
+       (tabel berubah jadi kartu) aturan ini dimatikan.
+   Tinggi 210px = perkiraan topbar + tabs + judul/filter di atas tabel,
+   supaya seluruh kotak tabel masih muat di layar tanpa harus scroll halaman
+   dulu. */
+body.freeze-head .tab-panel .table-wrap {
+  max-height: calc(100vh - 210px);
+  overflow: auto;
+  border: 1px solid #eef0f3;
+  border-radius: 8px;
+}
+body.freeze-head .tab-panel .table-wrap > table > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background-color: #f3f4f6;
+  box-shadow: inset 0 -1px 0 #e5e7eb;
+}
+/* Baris TOTAL (mis. <tfoot id="tfoot-plans"> di Hutang → Rencana Bayar)
+   ikut menempel di dasar kotak supaya total tetap terlihat. */
+body.freeze-head .tab-panel .table-wrap > table > tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background-color: #f9fafb;
+  box-shadow: inset 0 1px 0 #d0d5dd;
+}
+@media (max-width: 640px) {
+  /* <=640px tabel berubah jadi kartu (thead disembunyikan) -> jangan dipotong */
+  body.freeze-head .tab-panel .table-wrap {
+    max-height: none;
+    border: 0;
+    overflow-x: auto;
+  }
+}
+@media print {
+  body.freeze-head .tab-panel .table-wrap {
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0;
+  }
+  body.freeze-head .tab-panel .table-wrap > table > thead th,
+  body.freeze-head .tab-panel .table-wrap > table > tfoot td {
+    position: static;
+    box-shadow: none;
+  }
+}
+
+/* ==== Picker invoice (input cari + daftar hasil) ====
+   Dipakai halaman piutang (js/piutang-page.js): menggantikan <select> yang
+   berisi ribuan opsi supaya invoice bisa dicari lewat no invoice / partner. */
+.combo-results {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% - 2px);
+  z-index: 60;
+  max-height: 260px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #d0d5dd;
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 6px 16px rgba(0,0,0,0.12);
+}
+.combo-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid #f3f4f6;
+}
+.combo-item:last-child { border-bottom: 0; }
+.combo-item:hover,
+.combo-item.active { background: #eff6ff; }
+.combo-item-main {
+  font-family: monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+}
+.combo-item-sub { font-size: 11px; color: #6b7280; }
+.combo-empty { padding: 10px 12px; font-size: 12px; color: #6b7280; }
+
+/* ==== Badge notifikasi (menu nav & tab approval) ====
+   Dipakai js/access.js (angka approval di menu) dan approval-page.js
+   (angka di tab Sales Order / Payment Request). */
+.nav-badge {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: middle;
+}
+.tab-badge {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+
+/* ---------------------------------------------------------------
+   v11.90 — Form mini "Tambah Pelanggan Baru"
+   Pemakai: js/partner-quick-add.js (piutang.html untuk finance,
+   sales-order.html untuk supervisor). Master tetap admin/superadmin.
+   --------------------------------------------------------------- */
+.qa-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.5);
+  z-index: 9999;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.qa-overlay.show { display: flex; }
+
+.qa-dialog {
+  background: #fff;
+  border-radius: 10px;
+  padding: 16px;
+  width: 100%;
+  max-width: 420px;
+  max-height: 92vh;
+  overflow: auto;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+}
+.qa-dialog h3 { margin: 0 0 6px; font-size: 16px; }
+.qa-hint { margin: 0 0 12px; font-size: 12px; color: #6b7280; }
+
+.qa-error {
+  display: none;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13px;
+}
+.qa-error.show { display: block; }
+
+.qa-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+
+/* ==== Form Partner (master.html) — lebar field mengikuti panjang isi ====
+   v11.92.4: sebelumnya semua field memakai .grid (minmax(160px,1fr)) sehingga
+   lebarnya seragam ±23 karakter. Sekarang Kode cukup 6 karakter, Tipe 10
+   karakter, Nama di dokumen 33ch (+10) dan tiap baris Alamat 43ch (+20).
+   Caranya: baris field jadi flex-wrap — tiap .form-row selebar isinya sendiri
+   (label atau input, mana yang lebih lebar), dan input/select memakai
+   box-sizing: content-box supaya `width: Nch` benar-benar = N karakter teks
+   (padding & border tidak ikut memakan lebar karakter).
+   Di layar <=640px semua field kembali selebar baris supaya tidak ada scroll
+   horizontal dan tetap 1 kolom. */
+.partner-form .grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 14px;
+}
+.partner-form .form-row { margin-bottom: 0; flex: 0 0 auto; max-width: 100%; }
+.partner-form .form-row > label { white-space: nowrap; }
+.partner-form .form-row > input,
+.partner-form .form-row > select { box-sizing: content-box; }
+@media (max-width: 640px) {
+  .partner-form .form-row { flex: 1 1 100%; }
+  .partner-form .form-row > label { white-space: normal; }
+  .partner-form .form-row > input,
+  .partner-form .form-row > select {
+    width: 100% !important;
+    box-sizing: border-box;
+  }
+}
+
+
+/* ---------------------------------------------------------------
+   v11.132 — KARTU PROFIL (drawer kanan) Master Data
+   Dipakai master.html: klik baris Daftar Item / Daftar Partner.
+   Isi kartu dibuat di js/master.js (class .pf-*).
+   --------------------------------------------------------------- */
+.pf-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(17,24,39,.45);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s ease;
+  z-index: 9998;
+}
+.pf-backdrop.show { opacity: 1; pointer-events: auto; }
+
+.pf-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: 100vh;
+  width: min(600px, 100vw);
+  background: #fff;
+  box-shadow: -8px 0 24px rgba(0,0,0,.18);
+  transform: translateX(102%);
+  transition: transform .22s ease;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+}
+.pf-drawer.open { transform: translateX(0); }
+
+.pf-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #e5e7eb;
+}
+.pf-kicker {
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #6b7280;
+  font-weight: 700;
+}
+.pf-title { margin: 2px 0; font-size: 16px; }
+.pf-subtitle { font-size: 12px; color: #6b7280; }
+
+.pf-body { padding: 14px 16px 48px; overflow-y: auto; flex: 1 1 auto; }
+
+.pf-section { margin-bottom: 18px; }
+.pf-section h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: #374151;
+}
+
+.pf-grid {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 5px 10px;
+  font-size: 13px;
+}
+.pf-grid dt { color: #6b7280; }
+.pf-grid dd { margin: 0; color: #111827; font-weight: 600; word-break: break-word; }
+
+.pf-note { font-size: 12px; color: #6b7280; margin: 6px 0 0; }
+
+.pf-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pf-table th,
+.pf-table td {
+  border-bottom: 1px solid #e5e7eb;
+  padding: 6px;
+  text-align: left;
+  vertical-align: top;
+}
+.pf-table th {
+  color: #6b7280;
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.pf-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.pf-badge.utama    { background: #dbeafe; color: #1e40af; }
+.pf-badge.aktif    { background: #d1fae5; color: #065f46; }
+.pf-badge.nonaktif { background: #e5e7eb; color: #374151; }
+.pf-badge.warn     { background: #fef3c7; color: #92400e; }
+
+.pf-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+
+.pf-form {
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 10px;
+  background: #f9fafb;
+  margin-top: 10px;
+}
+.pf-form .grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.pf-form .form-row { margin-bottom: 8px; }
+.pf-form input[type=checkbox] { width: auto; }
+.pf-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #374151;
+}
+
+.pf-empty { font-size: 12px; color: #9ca3af; margin: 4px 0; }
+
+/* Baris daftar yang bisa diklik untuk membuka kartu profil. */
+tr.pf-row { cursor: pointer; }
+tr.pf-row:hover { background: #f9fafb; }
+
+@media (max-width: 640px) {
+  .pf-grid { grid-template-columns: 1fr; }
+}
+
+/* Toast harus tampil DI ATAS drawer kartu profil (drawer z-index 9999),
+   kalau tidak, pesan "Kemasan tersimpan" / "Gagal simpan kemasan" tertutup. */
+.pf-drawer.open ~ .toast { z-index: 10001; }
+
+
+
+/* ---------------------------------------------------------------
+   v11.147 — Ikon profil di topbar + panel "Profil Saya"
+   Pemakai: js/profile-chip.js (dipasang dari js/auth.js di semua
+   halaman yang punya tombol #logoutBtn). Ikon orang + username
+   diletakkan tepat di sebelah kiri tombol Keluar.
+   --------------------------------------------------------------- */
+/* v11.148.2 — di halaman yang topbar-nya hanya berisi <h1> + tombol Keluar
+   (approval, pembelian, inventory, kasir, dst.) chip menjadi ANAK KETIGA flex,
+   sehingga justify-content: space-between menaruhnya di TENGAH topbar.
+   margin-left:auto memaksa chip selalu menempel di sisi kanan, tepat di kiri
+   tombol Keluar — juga saat chip berada di dalam grup kanan (dashboard,
+   hutang, piutang, rekonsiliasi bank). */
+.user-chip-wrap { display: inline-flex; align-items: center; margin-left: auto; flex: 0 0 auto; }
+
+.user-chip {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 4px 8px; max-width: 132px;
+  background: #eef2ff; border: 1px solid #dbeafe; border-radius: 10px;
+  color: #1e3a8a; cursor: pointer; line-height: 1.1;
+  transition: background 0.15s, border-color 0.15s;
+}
+.user-chip:hover { background: #e0e7ff; border-color: #c7d2fe; }
+.user-chip:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.user-chip-icon { display: inline-flex; color: #2563eb; }
+.user-chip-name {
+  font-size: 11px; font-weight: 600; color: #334155;
+  max-width: 116px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.profile-overlay {
+  display: none; position: fixed; inset: 0; z-index: 10000;
+  background: rgba(0,0,0,0.45); padding: 48px 16px; overflow: auto;
+  align-items: flex-start; justify-content: center;
+}
+.profile-overlay.show { display: flex; }
+
+.profile-dialog {
+  position: relative; background: #fff; border-radius: 12px; padding: 20px;
+  width: 100%; max-width: 460px; box-shadow: 0 12px 34px rgba(0,0,0,0.24);
+}
+.profile-close {
+  position: absolute; top: 6px; right: 8px; padding: 2px 8px;
+  background: transparent; border: none; border-radius: 6px;
+  font-size: 24px; line-height: 1; color: #6b7280; cursor: pointer;
+}
+.profile-close:hover { background: #f3f4f6; color: #111827; }
+
+.profile-head {
+  display: flex; gap: 12px; align-items: center;
+  padding-right: 28px; margin-bottom: 14px;
+}
+.profile-avatar {
+  width: 44px; height: 44px; flex: 0 0 auto; border-radius: 50%;
+  background: #eef2ff; color: #2563eb;
+  display: flex; align-items: center; justify-content: center;
+}
+.profile-head-text { min-width: 0; }
+.profile-head h3 { margin: 0; font-size: 16px; color: #111827; }
+.profile-head-sub {
+  margin-top: 2px; font-size: 12px; color: #6b7280; word-break: break-word;
+}
+
+.profile-body {
+  border-top: 1px solid #eef0f3; border-bottom: 1px solid #eef0f3;
+  padding: 8px 0;
+}
+.profile-row { display: flex; gap: 12px; padding: 6px 0; font-size: 13px; }
+.profile-key { flex: 0 0 44%; color: #6b7280; }
+.profile-val { flex: 1; color: #111827; word-break: break-word; }
+.profile-muted { color: #9ca3af; }
+
+.profile-tag {
+  display: inline-block; margin-left: 4px; padding: 1px 8px;
+  border-radius: 999px; font-size: 11px; font-weight: 600;
+}
+.profile-tag.ok { background: #ecfdf5; color: #047857; }
+.profile-tag.warn { background: #fffbeb; color: #92400e; }
+.profile-tag.bad { background: #fef2f2; color: #b91c1c; }
+
+.profile-actions { display: flex; gap: 8px; margin-top: 14px; }
+.profile-actions .btn { flex: 1; text-align: center; text-decoration: none; }
+
+.profile-note {
+  margin: 10px 0 0; font-size: 11px; line-height: 1.45; color: #9ca3af;
+}
+
+/* v11.148 — mode Edit Profil di panel (khusus admin).
+   Memakai .form-row yang sudah ada; di sini hanya dirapatkan. */
+.profile-form .form-row { margin-bottom: 10px; }
+.profile-form .form-row:last-child { margin-bottom: 0; }
+.profile-form .form-row input,
+.profile-form .form-row select { font-size: 13px; padding: 8px 10px; }
+.profile-form .form-row input:disabled {
+  background: #f3f4f6; color: #6b7280; cursor: not-allowed;
+}
+.profile-hint { margin-top: 4px; font-size: 11px; line-height: 1.4; color: #9ca3af; }
+.profile-actions .btn { padding: 9px 12px; font-size: 13px; }
+
+@media (max-width: 480px) {
+  .profile-row { flex-direction: column; gap: 2px; }
+  .profile-key { flex: none; font-size: 12px; }
+  .user-chip-name { max-width: 84px; }
+}
+
+@media print {
+  .user-chip-wrap, .profile-overlay { display: none !important; }
+}
+
+/* ==== Dropdown bisa dicari (js/searchable-select.js, v11.161) ====
+   Panel melayang di atas <select>: kotak cari + daftar pilihan yang
+   tersaring otomatis saat mengetik. <select> aslinya TIDAK diubah
+   (nilai, atribut required, dan gaya halaman tetap sama).
+   Posisi (left/top/width/max-height) diatur JS lewat style inline. */
+.ss-panel {
+  position: fixed;
+  z-index: 10050;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.16);
+  overflow: hidden;
+  font-size: 14px;
+  color: #1a1a1a;
+}
+.ss-panel[hidden] { display: none !important; }
+.ss-search {
+  padding: 8px;
+  background: #f9fafb;
+  border-bottom: 1px solid #eef0f3;
+}
+.ss-input {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 14px;
+  color: #1a1a1a;
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  outline: none;
+  background: #fff;
+}
+.ss-input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+}
+.ss-list {
+  overflow-y: auto;
+  max-height: 300px;
+  overscroll-behavior: contain;
+}
+.ss-item {
+  padding: 8px 12px;
+  cursor: pointer;
+  line-height: 1.35;
+  border-bottom: 1px solid #f3f4f6;
+  word-break: break-word;
+}
+.ss-item:last-child { border-bottom: 0; }
+.ss-item:hover,
+.ss-item.active { background: #eff6ff; }
+.ss-item.is-disabled {
+  color: #9ca3af;
+  background: #f9fafb;
+  cursor: not-allowed;
+}
+.ss-item mark {
+  background: #fde68a;
+  color: inherit;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+.ss-group {
+  padding: 6px 12px 4px;
+  background: #f9fafb;
+  border-bottom: 1px solid #f3f4f6;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+.ss-empty { padding: 12px; font-size: 13px; color: #6b7280; }
+.ss-info {
+  padding: 6px 12px;
+  background: #f9fafb;
+  border-top: 1px solid #eef0f3;
+  font-size: 11px;
+  color: #6b7280;
+}
+
+@media (max-width: 640px) {
+  .ss-item { padding: 10px 12px; font-size: 15px; }
+  .ss-input { padding: 10px; font-size: 15px; }
+}
+
+@media print {
+  .ss-panel { display: none !important; }
+}
+

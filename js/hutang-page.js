@@ -1,9 +1,16 @@
 // js/hutang-page.js
 import { supabase } from './supabase-client.js';
 import { requireAuth, logout } from './auth.js';
-import { renderNav, requirePageAccess } from './access.js';
+import { renderNav, requirePageAccess, canAccess } from './access.js';
 import { hasPermission, preloadPermissions } from './permissions.js';
+// v11.169 — format tanggal tampilan: dd-mmm-yyyy / dd-mm-yyyy (js/date-format.js)
+import { fmtTglMmm, fmtTglWaktu } from './date-format.js?v=11.175';
 import { agingHutang } from './reports.js';
+import { getValasBookRate } from './bank-accounts.js';
+import {
+  listPaymentPlans, addPaymentPlan, updatePaymentPlan,
+  movePaymentPlan, deletePaymentPlan
+} from './payment-plans.js?v=11.34';
 
 // ============================================================
 // UTIL
@@ -29,11 +36,10 @@ function fmtInt(n) {
   if (n === null || n === undefined) return '—';
   return Number(n).toLocaleString('id-ID');
 }
+// v11.169 — dd-mmm-yyyy (contoh 18-Des-2026)
 function fmtDate(d) {
   if (!d) return '—';
-  const dt = new Date(d + 'T00:00:00');
-  if (isNaN(dt)) return d;
-  return dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  return fmtTglMmm(d, String(d));
 }
 function statusBadge(s) {
   const map = {
@@ -60,6 +66,49 @@ function downloadCSV(filename, headers, rows) {
   document.body.appendChild(a); a.click();
   document.body.removeChild(a); URL.revokeObjectURL(url);
 }
+// Parser angka tahan format: "1500000", "1.500.000", "1500,5", "1.500,50",
+// "7,371.50", "7371.5", "USD 7.371,50". Pemisah desimal ditentukan dari posisi
+// pemisah terakhir supaya tidak salah baca (mis. 7,371.50 jangan jadi 7,37).
+function parseAmountSmart(raw, defaultDecimal) {
+  let t = String(raw ?? '').trim().replace(/[\s']/g, '');
+  if (!t) return NaN;
+  t = t.replace(/^(rp|usd|\$)/i, '').replace(/(rp|usd)$/i, '');
+  if (!t) return NaN;
+
+  const lastDot = t.lastIndexOf('.');
+  const lastComma = t.lastIndexOf(',');
+  let decSep = null;
+
+  if (lastDot >= 0 && lastComma >= 0) {
+    decSep = lastDot > lastComma ? '.' : ',';
+  } else if (lastDot >= 0 || lastComma >= 0) {
+    const sep = lastDot >= 0 ? '.' : ',';
+    const sepPos = lastDot >= 0 ? lastDot : lastComma;
+    const digitsAfter = t.length - sepPos - 1;
+    const occurrences = t.split(sep).length - 1;
+    if (occurrences > 1) decSep = null;                      // 1.500.000 = ribuan
+    else if (digitsAfter === 3 && sep !== defaultDecimal) decSep = null; // 1.500 / 7,371 = ribuan
+    else decSep = sep;
+  }
+
+  let norm = t;
+  if (decSep) {
+    const thousands = decSep === '.' ? ',' : '.';
+    norm = norm.split(thousands).join('');
+    if (decSep === ',') norm = norm.replace(',', '.');
+  } else {
+    norm = norm.replace(/[.,]/g, '');
+  }
+  return Number(norm);
+}
+// IDR: koma = desimal (default), titik = ribuan.
+function parseNumberId(s) {
+  return parseAmountSmart(s, ',');
+}
+// USD: titik = desimal (default), koma = ribuan.
+function parseNumberUsd(s) {
+  return parseAmountSmart(s, '.');
+}
 
 // ============================================================
 // STATE
@@ -75,6 +124,7 @@ const state = {
   canViewAging: false,
   canCreatePayment: false,
   canDeletePayment: false,
+  canViewJournal: false,
   canManage: false,
   payFilters: { search: '', from: '', to: '' },
   payInvoicesCache: [],
@@ -83,7 +133,20 @@ const state = {
   clearingLoaded: false,
   allocRowCount: 0,
   clearingInvoices: [],
-  payAllocCount: 0
+  payAllocCount: 0,
+  // Kurs buku rata-rata stok valas (auto-fill, boleh diubah manual)
+  bookRate: null,
+  bookRateReq: 0,
+  payRateTouched: false,
+  // Rencana Bayar (antrian prioritas, SQL-v11.33)
+  canViewPlan: false,
+  canManagePlan: false,
+  plans: [],
+  plansLoaded: false,
+  planInvoiceSearch: '',
+  // v11.66 — detail modal: invoice yang sedang dibuka + hak lihat halaman Jurnal
+  detailInvoiceId: null,
+  canViewJournal: false
 };
 
 // ============================================================
@@ -121,32 +184,43 @@ async function applyFilters(q) {
 // ============================================================
 function bindTabs() {
   document.querySelectorAll('.tabs button').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.activeTab = btn.dataset.tab;
-      document.querySelectorAll('.tab-panel').forEach(p => p.style.display = 'none');
-      document.getElementById('tab-' + state.activeTab).style.display = 'block';
-
-      if (state.activeTab === 'invoice' && state.canViewInvoice) {
-        await loadInvoices();
-      } else if (state.activeTab === 'aging' && state.canViewAging) {
-        await loadAging();
-      } else if (state.activeTab === 'payment' && state.canViewInvoice) {
-        if (!state.paymentsLoaded) {
-          await loadPaymentInvoices();
-          state.paymentsLoaded = true;
-        }
-        await loadPayments();
-      } else if (state.activeTab === 'clearing' && state.canManage) {
-        wireClearingForm();
-        if (!state.clearingLoaded) {
-          await loadClearingHistory();
-          state.clearingLoaded = true;
-        }
-      }
-    });
+    btn.addEventListener('click', () => { activateTab(btn.dataset.tab); });
   });
+}
+
+// Aktifkan tab secara programatik (dipakai tombol "Bayar Hutang Ini").
+async function activateTab(tabName) {
+  const btn = document.querySelector(`.tabs button[data-tab="${tabName}"]`);
+  if (!btn || btn.style.display === 'none') return false;
+
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.tab-panel').forEach(p => p.style.display = 'none');
+  const panel = document.getElementById('tab-' + tabName);
+  if (!panel) return false;
+  panel.style.display = 'block';
+  state.activeTab = tabName;
+
+  if (tabName === 'invoice' && state.canViewInvoice) {
+    await loadInvoices();
+  } else if (tabName === 'aging' && state.canViewAging) {
+    await loadAging();
+  } else if (tabName === 'payment' && state.canViewInvoice) {
+    if (!state.paymentsLoaded) {
+      await loadPaymentInvoices();
+      state.paymentsLoaded = true;
+    }
+    await loadPayments();
+  } else if (tabName === 'plan' && state.canViewPlan) {
+    await loadPlans();
+  } else if (tabName === 'clearing' && state.canManage) {
+    wireClearingForm();
+    if (!state.clearingLoaded) {
+      await loadClearingHistory();
+      state.clearingLoaded = true;
+    }
+  }
+  return true;
 }
 
 // ============================================================
@@ -181,6 +255,7 @@ async function loadInvoices() {
     .select(`
       id, invoice_no, dev_date, due_date, currency, exchange_rate,
       subtotal, ppn_amount_idr, total_idr, total_usd, status,
+      ppn_included,
       partner:partners!inner(id, name)
     `, { count: 'exact' })
     .order('dev_date', { ascending: false })
@@ -209,15 +284,17 @@ function renderTable(rows) {
   }
   tbody.innerHTML = rows.map(r => `
     <tr data-id="${r.id}" style="cursor:pointer;">
-      <td style="font-family:monospace;font-size:12px;">${esc(r.invoice_no)}</td>
-      <td>${esc(r.partner?.name || '—')}</td>
-      <td>${fmtDate(r.dev_date)}</td>
-      <td>${fmtDate(r.due_date)}</td>
-      <td>${esc(r.currency)}</td>
-      <td class="num">${fmt(r.subtotal)}</td>
-      <td class="num">${fmt(r.ppn_amount_idr)}</td>
-      <td class="num" style="font-weight:600;">${fmt(r.total_idr)}</td>
-      <td>${statusBadge(r.status)}</td>
+      <td data-label="Invoice No" style="font-family:monospace;font-size:12px;">${esc(r.invoice_no)}${r.ppn_included
+        ? ' <span style="font-family:system-ui,sans-serif;display:inline-block;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;white-space:nowrap;" title="Harga sudah termasuk PPN — subtotal = nilai dibayar, PPN ada di dalam harga">INCL. PPN</span>'
+        : ''}</td>
+      <td data-label="Vendor">${esc(r.partner?.name || '—')}</td>
+      <td data-label="Dev Date">${fmtDate(r.dev_date)}</td>
+      <td data-label="Due Date">${fmtDate(r.due_date)}</td>
+      <td data-label="Curr">${esc(r.currency)}</td>
+      <td data-label="Subtotal" class="num">${fmt(r.subtotal)}</td>
+      <td data-label="PPN (IDR)" class="num">${fmt(r.ppn_amount_idr)}</td>
+      <td data-label="Total IDR" class="num" style="font-weight:600;">${fmt(r.total_idr)}</td>
+      <td data-label="Status">${statusBadge(r.status)}</td>
     </tr>
   `).join('');
   tbody.querySelectorAll('tr[data-id]').forEach(tr => {
@@ -231,7 +308,7 @@ function renderTable(rows) {
 async function loadSummary() {
   let q = supabase
     .from('purchase_invoices')
-    .select('subtotal, ppn_amount_idr, total_idr, total_usd, currency', { count: 'exact' });
+    .select('subtotal, ppn_amount_idr, total_idr, total_usd, currency, ppn_included', { count: 'exact' });
 
   q = await applyFilters(q);
 
@@ -240,9 +317,19 @@ async function loadSummary() {
 
   let subIdr = 0, subUsd = 0, ppn = 0, totalIdr = 0, totalUsd = 0;
   (data || []).forEach(r => {
-    if (r.currency === 'USD') { subUsd += Number(r.subtotal || 0); totalUsd += Number(r.total_usd || 0); }
-    else subIdr += Number(r.subtotal || 0);
-    ppn += Number(r.ppn_amount_idr || 0);
+    const sub = Number(r.subtotal || 0);
+    const ppnRow = Number(r.ppn_amount_idr || 0);
+    if (r.currency === 'USD') {
+      subUsd += sub;
+      totalUsd += Number(r.total_usd || 0);
+    } else if (r.ppn_included) {
+      // v11.162 — invoice harga sudah termasuk PPN: subtotal = nilai dibayar
+      // (bruto), jadi kartu "Subtotal" memakai DPP agar Subtotal + PPN = Total.
+      subIdr += Math.round((sub - ppnRow) * 100) / 100;
+    } else {
+      subIdr += sub;
+    }
+    ppn += ppnRow;
     totalIdr += Number(r.total_idr || 0);
   });
 
@@ -303,8 +390,17 @@ async function openDetail(invoiceId) {
   const headerEl = document.getElementById('detailHeader');
   const linesEl = document.getElementById('detailLines');
   modal.style.display = 'flex';
+  document.getElementById('detailPayBtn').style.display = 'none';
   headerEl.innerHTML = '<div style="color:#9ca3af;">Memuat...</div>';
   linesEl.innerHTML = '';
+  state.detailInvoiceId = invoiceId;
+  // v11.66 — riwayat pembayaran selalu direset dulu supaya invoice lain
+  // tidak menampilkan sisa data invoice sebelumnya.
+  const paySection = document.getElementById('detailPaymentsSection');
+  paySection.style.display = 'none';
+  document.getElementById('detailPaymentsBody').innerHTML = '';
+  document.getElementById('detailPaymentsSummary').innerHTML = '';
+  document.getElementById('detailPaymentsHint').innerHTML = '';
 
   const { data: inv, error: e1 } = await supabase
     .from('purchase_invoices')
@@ -317,7 +413,23 @@ async function openDetail(invoiceId) {
     return;
   }
 
-  document.getElementById('detailTitle').textContent = `Invoice ${inv.invoice_no}`;
+  // Tombol "Bayar Hutang Ini": hanya untuk role yang boleh mencatat pembayaran
+  // dan invoice masih bisa dibayar (posted / partial).
+  const payBtn = document.getElementById('detailPayBtn');
+  const statusInv = String(inv.status || '').toLowerCase();
+  const bisaBayar = state.canCreatePayment && (statusInv === 'posted' || statusInv === 'partial');
+  payBtn.style.display = bisaBayar ? 'inline-block' : 'none';
+  payBtn.onclick = bisaBayar ? () => bayarDariDetail(inv) : null;
+
+  // v11.162 — invoice hasil PO harga sudah termasuk PPN:
+  //   subtotal & total_idr = nilai dibayar (bruto), ppn_amount_idr = PPN di dalamnya,
+  //   DPP = total_idr - ppn_amount_idr.
+  const inclInv = !!inv.ppn_included;
+  const dppIdr = Math.round((Number(inv.total_idr || 0) - Number(inv.ppn_amount_idr || 0)) * 100) / 100;
+
+  document.getElementById('detailTitle').innerHTML = 'Invoice ' + esc(inv.invoice_no) + (inclInv
+    ? ' <span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;white-space:nowrap;vertical-align:middle;" title="Harga sudah termasuk PPN — subtotal = nilai dibayar, PPN ada di dalam harga">INCL. PPN</span>'
+    : '');
   headerEl.innerHTML = `
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;background:#f9fafb;padding:12px;border-radius:8px;">
       <div><div style="font-size:11px;color:#6b7280;">Vendor</div><div style="font-weight:600;">${esc(inv.partner?.name || '—')}</div></div>
@@ -326,14 +438,19 @@ async function openDetail(invoiceId) {
       <div><div style="font-size:11px;color:#6b7280;">Terms</div><div>${inv.terms_days_actual} hari</div></div>
       <div><div style="font-size:11px;color:#6b7280;">Currency</div><div>${esc(inv.currency)}${inv.exchange_rate ? ' @ ' + fmt(inv.exchange_rate) : ''}</div></div>
       <div><div style="font-size:11px;color:#6b7280;">Status</div><div>${statusBadge(inv.status)}</div></div>
-      <div><div style="font-size:11px;color:#6b7280;">Subtotal</div><div style="font-weight:600;">${fmt(inv.subtotal)}</div></div>
-      <div><div style="font-size:11px;color:#6b7280;">PPN (IDR)</div><div>${fmt(inv.ppn_amount_idr)}</div></div>
+      <div><div style="font-size:11px;color:#6b7280;">${inclInv ? 'Subtotal (sudah termasuk PPN)' : 'Subtotal'}</div><div style="font-weight:600;">${fmt(inv.subtotal)}</div></div>
+      <div><div style="font-size:11px;color:#6b7280;">${inclInv ? 'PPN (di dalam harga)' : 'PPN (IDR)'}</div><div>${fmt(inv.ppn_amount_idr)}</div></div>
       <div><div style="font-size:11px;color:#6b7280;">Total IDR</div><div style="font-weight:600;color:#dc2626;">${fmt(inv.total_idr)}</div></div>
+      ${inclInv ? `<div><div style="font-size:11px;color:#6b7280;">DPP (IDR)</div><div>${fmt(dppIdr)}</div></div>` : ''}
       <div><div style="font-size:11px;color:#6b7280;">Total USD</div><div>${fmt(inv.total_usd)}</div></div>
       <div><div style="font-size:11px;color:#6b7280;">Clearing Cost (IDR)</div><div>${fmt(inv.clearing_cost_idr)}</div></div>
       ${inv.customs_note ? `<div style="grid-column:span 2;"><div style="font-size:11px;color:#6b7280;">Customs Note</div><div>${esc(inv.customs_note)}</div></div>` : ''}
     </div>
   `;
+
+  // v11.66 — riwayat pembayaran (tanggal bayar + jurnal) dimuat lebih dulu
+  // supaya tetap tampil walau query line di bawah gagal.
+  await loadDetailPayments(inv);
 
   const { data: lines, error: e2 } = await supabase
     .from('purchase_invoice_lines')
@@ -350,15 +467,15 @@ async function openDetail(invoiceId) {
   } else {
     linesEl.innerHTML = lines.map(l => `
       <tr>
-        <td>${l.line_no}</td>
-        <td style="font-family:monospace;font-size:12px;">${esc(l.item?.sku || '—')}</td>
-        <td>${esc(l.display_name || l.item?.name || '—')}</td>
-        <td class="num">${fmtInt(l.qty)}</td>
-        <td>${esc(l.qty_unit)}</td>
-        <td class="num">${fmt(l.unit_price)}</td>
-        <td class="num">${fmt(l.line_total)}</td>
-        <td class="num">${fmt(l.ppn_amount_idr)}</td>
-        <td style="font-size:12px;color:#6b7280;">${esc(l.remark || '')}</td>
+        <td data-label="Line">${l.line_no}</td>
+        <td data-label="SKU" style="font-family:monospace;font-size:12px;">${esc(l.item?.sku || '—')}</td>
+        <td data-label="Nama">${esc(l.display_name || l.item?.name || '—')}</td>
+        <td data-label="Qty" class="num">${fmtInt(l.qty)}</td>
+        <td data-label="Satuan">${esc(l.qty_unit)}</td>
+        <td data-label="Harga" class="num">${fmt(l.unit_price)}</td>
+        <td data-label="Total" class="num">${fmt(l.line_total)}</td>
+        <td data-label="PPN (IDR)" class="num">${fmt(l.ppn_amount_idr)}</td>
+        <td data-label="Remark" style="font-size:12px;color:#6b7280;">${esc(l.remark || '')}</td>
       </tr>
     `).join('');
   }
@@ -366,6 +483,178 @@ async function openDetail(invoiceId) {
 
 function closeDetail() {
   document.getElementById('detailModal').style.display = 'none';
+  state.detailInvoiceId = null;
+}
+
+// ============================================================
+// DETAIL MODAL — RIWAYAT PEMBAYARAN (v11.66)
+// ------------------------------------------------------------
+// Invoice berstatus Paid/Partial sebelumnya hanya menampilkan badge status:
+// tanggal bayar dan jurnal pembayarannya tidak terlihat sama sekali.
+// Sumber data: purchase_payment_allocations (hanya pembayaran yang tidak
+// soft-delete). Nomor jurnal diambil terpisah dari tabel journals supaya
+// tidak bergantung nama FK dan tetap terlihat bila jurnalnya sudah hilang
+// (jurnal yatim -> peringatan merah, bukan tautan).
+// ============================================================
+async function loadDetailPayments(inv) {
+  const section = document.getElementById('detailPaymentsSection');
+  const tbody = document.getElementById('detailPaymentsBody');
+  const summary = document.getElementById('detailPaymentsSummary');
+  const hint = document.getElementById('detailPaymentsHint');
+  if (!section || !tbody) return;
+
+  const { data: allocs, error } = await supabase
+    .from('purchase_payment_allocations')
+    .select(`
+      amount, amount_idr, selisih_kurs_idr,
+      purchase_payments!inner(
+        id, payment_no, payment_date, currency, bank_coa_code,
+        total_amount, note, journal_id, deleted_at
+      )
+    `)
+    .eq('invoice_id', inv.id)
+    .is('purchase_payments.deleted_at', null);
+
+  if (error) {
+    console.warn('loadDetailPayments:', error);
+    section.style.display = 'block';
+    tbody.innerHTML = `<tr><td colspan="7" style="color:#dc2626;padding:8px;">Gagal memuat pembayaran: ${esc(error.message)}</td></tr>`;
+    summary.innerHTML = '';
+    hint.innerHTML = '';
+    return;
+  }
+
+  const pays = (allocs || [])
+    .filter(a => a.purchase_payments && a.purchase_payments.id)
+    .map(a => ({
+      ...a.purchase_payments,
+      amount: a.amount,
+      amount_idr: a.amount_idr,
+      selisih_kurs_idr: a.selisih_kurs_idr
+    }))
+    .sort((a, b) =>
+      String(a.payment_date || '').localeCompare(String(b.payment_date || '')) ||
+      Number(a.id) - Number(b.id)
+    );
+
+  section.style.display = 'block';
+
+  if (!pays.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#9ca3af;padding:8px;">Belum ada pembayaran tercatat untuk invoice ini.</td></tr>';
+    summary.innerHTML = '';
+    hint.innerHTML = ['paid', 'partial'].includes(String(inv.status || '').toLowerCase())
+      ? 'Status invoice <b>Paid/Partial</b> tetapi tidak ada baris pembayaran di sistem — kemungkinan dari impor data lama. Koreksi dilakukan lewat tab <b>Pembayaran</b>, bukan dengan menghapus jurnal.'
+      : '';
+    return;
+  }
+
+  // Nomor jurnal asli (PAY-YYYYMM-NNNN).
+  const jIds = [...new Set(pays.map(p => p.journal_id).filter(v => v != null))];
+  const jMap = new Map();
+  if (jIds.length) {
+    const { data: js, error: jErr } = await supabase
+      .from('journals')
+      .select('id, journal_no')
+      .in('id', jIds);
+    if (jErr) console.warn('loadDetailPayments/journals:', jErr);
+    (js || []).forEach(j => jMap.set(Number(j.id), j.journal_no));
+  }
+
+  const bankMap = new Map(
+    (state.bankAccounts || []).map(a => [String(a.account_code), a.account_name])
+  );
+  const curLabel = String(inv.currency || 'IDR').toUpperCase();
+  const isUsd    = curLabel === 'USD';
+  const journalUrl = (jn, jid) =>
+    `./journal.html?q=${encodeURIComponent(jn)}${jid ? `&id=${jid}` : ''}&back=hutang.html`;
+
+  tbody.innerHTML = pays.map(p => {
+    const cur      = String(p.currency || inv.currency || 'IDR').toUpperCase();
+    const jn       = p.journal_id != null ? (jMap.get(Number(p.journal_id)) || null) : null;
+    const bankName = bankMap.get(String(p.bank_coa_code || '')) || '';
+    const selisih  = Number(p.selisih_kurs_idr || 0);
+    const jUrl     = jn ? journalUrl(jn, p.journal_id) : '';
+    const selisihNote = selisih
+      ? `<div style="font-size:11px;color:${selisih > 0 ? '#dc2626' : '#059669'};">${
+          selisih > 0 ? 'Rugi kurs ' : 'Laba kurs '
+        }${fmt(Math.abs(selisih))}</div>`
+      : '';
+
+    let jurnalCell;
+    if (p.journal_id == null) {
+      jurnalCell = '<span style="color:#b45309;font-size:12px;">tanpa jurnal</span>';
+    } else if (!jn) {
+      jurnalCell = `<span title="journal_id ${esc(p.journal_id)}" style="color:#b91c1c;font-size:12px;">jurnal hilang</span>`;
+    } else if (!state.canViewJournal) {
+      // Role tanpa akses halaman Jurnal: tampilkan nomornya saja (tanpa tautan),
+      // supaya tidak terlempar ke halaman default saat tautan diklik.
+      jurnalCell = `<span style="font-family:monospace;font-size:12px;">${esc(jn)}</span>`;
+    } else {
+      jurnalCell = `<a href="${jUrl}" title="Buka jurnal ${esc(jn)}"
+        style="font-family:monospace;font-size:12px;background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:4px;text-decoration:none;">${esc(jn)}</a>`;
+    }
+
+    const aksi = (jUrl && state.canViewJournal)
+      ? `<a class="btn btn-secondary" href="${jUrl}"
+             style="padding:3px 8px;font-size:12px;text-decoration:none;white-space:nowrap;">Lihat Jurnal</a>`
+      : '—';
+
+    return `
+      <tr>
+        <td data-label="Tanggal Bayar" style="white-space:nowrap;">${fmtDate(p.payment_date)}</td>
+        <td data-label="Payment No" style="font-family:monospace;font-size:12px;">${esc(p.payment_no || '—')}</td>
+        <td data-label="Jumlah" class="num" style="font-weight:600;">${cur} ${fmt(p.amount)}${selisihNote}</td>
+        <td data-label="Nilai IDR" class="num">${fmt(p.amount_idr)}</td>
+        <td data-label="Rekening" style="font-size:12px;">${esc(p.bank_coa_code || '')}${bankName ? ' — ' + esc(bankName) : ''}</td>
+        <td data-label="Jurnal">${jurnalCell}</td>
+        <td data-label="Aksi">${aksi}</td>
+      </tr>`;
+  }).join('');
+
+  const totalPaidCur = pays.reduce((s, p) => s + Number(p.amount || 0), 0);
+  const totalPaidIdr = pays.reduce((s, p) => s + Number(p.amount_idr || 0), 0);
+  const totalInv     = isUsd ? Number(inv.total_usd || 0) : Number(inv.total_idr || 0);
+  const sisa         = Math.max(0, totalInv - totalPaidCur);
+  const lastDate     = pays[pays.length - 1]?.payment_date || null;
+
+  summary.innerHTML = `
+    <div style="display:flex;gap:16px;flex-wrap:wrap;background:#f9fafb;padding:10px 12px;border-radius:8px;">
+      <div><span style="color:#6b7280;">Tanggal bayar terakhir:</span> <strong>${fmtDate(lastDate)}</strong></div>
+      <div><span style="color:#6b7280;">Dibayar:</span> <strong>${curLabel} ${fmt(totalPaidCur)}</strong></div>
+      <div><span style="color:#6b7280;">Nilai IDR:</span> ${fmt(totalPaidIdr)}</div>
+      <div><span style="color:#6b7280;">Sisa (${curLabel}):</span>
+        <strong style="color:${sisa > 0.01 ? '#dc2626' : '#059669'};">${fmt(sisa)}</strong></div>
+    </div>`;
+
+  hint.innerHTML = (state.canDeletePayment || state.canCreatePayment)
+    ? 'Koreksi / hapus pembayaran dilakukan dari tab <b>Pembayaran</b> (tombol Hapus). ' +
+      'JANGAN menghapus jurnal <b>PAY-*</b> di halaman Jurnal: hapus jurnal tidak ikut ' +
+      'membatalkan pembayaran sehingga status invoice menjadi tidak sinkron.'
+    : 'Data pembayaran hanya bisa dikoreksi oleh user dengan akses pembayaran hutang.';
+
+
+}
+
+// Tombol "Bayar Hutang Ini" pada modal detail invoice:
+// tutup modal -> buka tab Pembayaran -> set currency -> tambah 1 baris alokasi
+// yang invoice-nya sudah terpilih.
+async function bayarDariDetail(inv) {
+  closeDetail();
+  const ok = await activateTab('payment');
+  if (!ok) { toast('Tab Pembayaran tidak tersedia untuk role Anda', true); return; }
+
+  await loadPaymentInvoices();   // segarkan sisa hutang terbaru
+
+  const cur = String(inv.currency || 'IDR').toUpperCase();
+  const curSel = document.getElementById('pCurrency');
+  if (curSel.value !== cur) {
+    curSel.value = cur;
+    curSel.dispatchEvent(new Event('change'));   // toggleFx() -> resetPayAlloc()
+  } else {
+    resetPayAlloc();
+  }
+  addPayAllocRow(inv.id);
+  document.getElementById('paymentFormCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // ============================================================
@@ -426,22 +715,50 @@ function bindPaymentTab() {
 
   const curSel = document.getElementById('pCurrency');
   const fxWrap = document.getElementById('pFxWrap');
+  const rateInput = document.getElementById('pFxRate');
+
   function toggleFx() {
-    fxWrap.style.display = curSel.value === 'USD' ? '' : 'none';
+    const isUsd = curSel.value === 'USD';
+    fxWrap.style.display = isUsd ? '' : 'none';
     document.getElementById('payTotalCur').textContent = curSel.value;
+    state.payRateTouched = false;
+    if (!isUsd) {
+      rateInput.value = '';
+      state.bookRate = null;
+      hideFxHint();
+    } else {
+      refreshFxBookRate();
+    }
     resetPayAlloc();
     updatePaymentTotal();
   }
   curSel.addEventListener('change', toggleFx);
   toggleFx();
 
+  // Ganti rekening sumber -> kurs buku dihitung ulang untuk akun tersebut
+  document.getElementById('pBankCode').addEventListener('change', () => {
+    state.payRateTouched = false;
+    refreshFxBookRate();
+  });
+  // Tanggal bayar berubah -> kurs buku dihitung s.d. tanggal tersebut
+  document.getElementById('pDate').addEventListener('change', () => {
+    if (!state.payRateTouched) refreshFxBookRate();
+  });
+  // Kurs diubah manual -> jangan ditimpa auto-fill lagi
+  rateInput.addEventListener('input', () => {
+    state.payRateTouched = true;
+    updatePaymentTotal();
+  });
+
   document.getElementById('pAddAllocBtn').addEventListener('click', () => addPayAllocRow());
   document.getElementById('pResetBtn').addEventListener('click', () => {
     document.getElementById('pNote').value = '';
-    document.getElementById('pFxRate').value = '';
+    rateInput.value = '';
     document.getElementById('pDate').value = new Date().toISOString().slice(0, 10);
+    state.payRateTouched = false;
     resetPayAlloc();
     updatePaymentTotal();
+    refreshFxBookRate();
   });
   document.getElementById('pSaveBtn').addEventListener('click', submitPayment);
   document.getElementById('payRefreshBtn').addEventListener('click', () => loadPayments());
@@ -467,6 +784,75 @@ function bindPaymentTab() {
   formCard.style.display = state.canCreatePayment ? 'block' : 'none';
 }
 
+// ------------------------------------------------------------
+// Kurs buku USD: auto-fill dari rata-rata kurs buku stok USD
+// di rekening sumber (akun COA yang dipilih), bisa diubah manual.
+// ------------------------------------------------------------
+function hideFxHint() {
+  const el = document.getElementById('pFxHint');
+  if (!el) return;
+  el.style.display = 'none';
+  el.textContent = '';
+}
+
+function showFxHint(text, warn = false) {
+  const el = document.getElementById('pFxHint');
+  if (!el) return;
+  el.textContent = text || '';
+  el.style.display = text ? 'block' : 'none';
+  el.style.color = warn ? '#92400e' : '#6b7280';
+}
+
+async function refreshFxBookRate() {
+  const currency = document.getElementById('pCurrency').value;
+  const bankCode = document.getElementById('pBankCode').value;
+  const rateInput = document.getElementById('pFxRate');
+
+  if (currency !== 'USD') {
+    state.bookRate = null;
+    hideFxHint();
+    return;
+  }
+  if (!bankCode) {
+    state.bookRate = null;
+    showFxHint('Pilih rekening sumber dulu — kurs buku USD akan terisi otomatis dari akun tersebut.', true);
+    return;
+  }
+
+  const token = ++state.bookRateReq;
+  showFxHint('Menghitung kurs buku rata-rata…');
+  try {
+    const r = await getValasBookRate(
+      bankCode, currency, document.getElementById('pDate').value || null
+    );
+    if (token !== state.bookRateReq) return;
+    state.bookRate = r;
+
+    if (!r.rate) {
+      state.bookRate = null;
+      showFxHint(
+        `Kurs buku ${r.code} belum bisa dihitung: saldo ${r.currency} di akun ini 0. ` +
+        `Isi kurs buku manual.`, true
+      );
+      return;
+    }
+
+    if (!state.payRateTouched) rateInput.value = r.rate.toFixed(4);
+    const minus = r.saldo_valas < 0 ? ' (saldo minus)' : '';
+    showFxHint(
+      `Kurs buku rata-rata ${r.code} ${r.name}: ${fmt(r.rate)} · ` +
+      `saldo ${fmt(r.saldo_valas)} ${r.currency} = Rp ${fmt(r.saldo_idr)}${minus}. ` +
+      `Boleh diubah manual bila perlu.`
+    );
+  } catch (e) {
+    if (token !== state.bookRateReq) return;
+    console.error('getValasBookRate:', e);
+    showFxHint('Gagal menghitung kurs buku: ' + (e.message || e) + ' — isi kurs manual.', true);
+  } finally {
+    if (token === state.bookRateReq) updatePaymentTotal();
+  }
+}
+
 function resetPayAlloc() {
   const tbody = document.getElementById('tbody-pay-alloc');
   tbody.innerHTML = `
@@ -478,7 +864,7 @@ function resetPayAlloc() {
   state.payAllocCount = 0;
 }
 
-function addPayAllocRow() {
+function addPayAllocRow(preselectInvoiceId = null) {
   state.payAllocCount++;
   const currency = document.getElementById('pCurrency').value;
   const tbody = document.getElementById('tbody-pay-alloc');
@@ -497,16 +883,17 @@ function addPayAllocRow() {
   const tr = document.createElement('tr');
   tr.dataset.allocId = state.payAllocCount;
   tr.innerHTML = `
-    <td>
+    <td data-label="Invoice">
+      <input type="text" class="pay-alloc-search" autocomplete="off"
+             placeholder="Cari no invoice / vendor..."
+             style="width:100%;padding:6px;border:1px solid #d0d5dd;border-radius:6px;margin-bottom:4px;font-size:12px;">
       <select class="pay-alloc-invoice" required style="width:100%;padding:6px;border:1px solid #d0d5dd;border-radius:6px;">
         <option value="">— pilih invoice —</option>
-        ${candidates.map(i =>
-          `<option value="${i.id}" data-sisa="${i.sisa}">${esc(i.invoice_no)} — ${esc(i.partner?.name || '')} (sisa ${fmt(i.sisa)})</option>`
-        ).join('')}
       </select>
+      <div class="pay-alloc-info" style="font-size:11px;color:#6b7280;margin-top:2px;"></div>
     </td>
-    <td class="num pay-alloc-sisa" style="color:#6b7280;">—</td>
-    <td class="num">
+    <td data-label="Sisa Hutang" class="num pay-alloc-sisa" style="color:#6b7280;">—</td>
+    <td data-label="Jumlah Bayar" class="num">
       <input type="number" class="pay-alloc-amount" step="0.01" min="0.01" required
              style="width:100%;padding:6px;border:1px solid #d0d5dd;border-radius:6px;text-align:right;">
     </td>
@@ -516,6 +903,44 @@ function addPayAllocRow() {
     </td>
   `;
   tbody.appendChild(tr);
+
+  // Kandidat invoice bisa ratusan -> sediakan kolom cari per baris.
+  const selEl    = tr.querySelector('.pay-alloc-invoice');
+  const searchEl = tr.querySelector('.pay-alloc-search');
+  const infoEl   = tr.querySelector('.pay-alloc-info');
+  const sisaEl   = tr.querySelector('.pay-alloc-sisa');
+
+  const fillOptions = (list, keepId) => {
+    selEl.innerHTML = '<option value="">— pilih invoice —</option>' +
+      list.map(i =>
+        `<option value="${i.id}" data-sisa="${i.sisa}">${esc(i.invoice_no)} — ${esc(i.partner?.name || '')} (sisa ${fmt(i.sisa)})</option>`
+      ).join('');
+    if (keepId && list.some(i => String(i.id) === String(keepId))) {
+      selEl.value = String(keepId);
+    }
+  };
+
+  const applyAllocFilter = () => {
+    const term = searchEl.value.trim().toLowerCase();
+    const keep = selEl.value;
+    const list = !term ? candidates : candidates.filter(i =>
+      String(i.invoice_no || '').toLowerCase().includes(term) ||
+      String(i.partner?.name || '').toLowerCase().includes(term)
+    );
+    fillOptions(list, keep);
+    if (keep && !list.some(i => String(i.id) === String(keep))) {
+      // invoice terpilih tersaring keluar -> alokasi dianggap batal
+      sisaEl.textContent = '—';
+      tr.querySelector('.pay-alloc-amount').value = '';
+      updatePaymentTotal();
+    }
+    infoEl.textContent = term
+      ? (list.length ? `${list.length} invoice cocok — pilih di daftar.` : 'Tidak ada invoice cocok.')
+      : `${candidates.length} invoice ${currency} belum lunas. Ketik untuk mencari.`;
+  };
+
+  applyAllocFilter();
+  searchEl.addEventListener('input', applyAllocFilter);
 
   tr.querySelector('.pay-alloc-invoice').addEventListener('change', (e) => {
     const opt = e.target.selectedOptions[0];
@@ -538,6 +963,17 @@ function addPayAllocRow() {
     updatePaymentTotal();
   });
 
+  // Dipanggil dari tombol "Bayar Hutang Ini": langsung pilih invoice-nya.
+  if (preselectInvoiceId) {
+    const target = candidates.find(i => String(i.id) === String(preselectInvoiceId));
+    if (!target) {
+      toast('Invoice ini tidak bisa dibayar (bukan posted/partial atau currency berbeda).', true);
+    } else {
+      fillOptions(candidates, target.id);
+      selEl.dispatchEvent(new Event('change'));
+    }
+  }
+
   updatePaymentTotal();
 }
 
@@ -554,7 +990,7 @@ function updatePaymentTotal() {
   document.getElementById('payTotalAmount').textContent = fmt(total);
 
   if (currency === 'USD') {
-    document.getElementById('payTotalIdr').textContent = fx > 0 ? fmt(total * fx) : '— (isi kurs beli)';
+    document.getElementById('payTotalIdr').textContent = fx > 0 ? fmt(total * fx) : '— (isi kurs buku)';
   } else {
     document.getElementById('payTotalIdr').textContent = fmt(total);
   }
@@ -588,14 +1024,14 @@ async function submitPayment() {
 
   if (!dateEl.value) { toast('Tanggal wajib diisi', true); return; }
   if (!bankCode) { toast('Rekening sumber wajib dipilih', true); return; }
-  if (currency === 'USD' && (!fx || fx <= 0)) { toast('Kurs beli USD wajib diisi', true); return; }
+  if (currency === 'USD' && (!fx || fx <= 0)) { toast('Kurs buku USD wajib diisi (> 0)', true); return; }
 
   const allocs = collectPaymentAllocs();
   if (allocs === null) return;
 
   const total = allocs.reduce((s, a) => s + a.amount, 0);
   const confirmMsg = `Simpan pembayaran ${currency} ${fmt(total)}` +
-    (currency === 'USD' ? ` @ kurs ${fmt(fx)} (≈ Rp ${fmt(total * fx)})` : '') +
+    (currency === 'USD' ? ` @ kurs buku ${fmt(fx)} (≈ Rp ${fmt(total * fx)})` : '') +
     ` ke ${allocs.length} invoice?\n\nJurnal otomatis akan dibuat.`;
   if (!confirm(confirmMsg)) return;
 
@@ -611,7 +1047,8 @@ async function submitPayment() {
       exchange_rate_buy: currency === 'USD' ? fx : 1,
       allocations: allocs
     };
-    const { data, error } = await supabase.rpc('add_purchase_payment', { p_payload: payload });
+    // v11.53 — pembungkus: RPC asli + label memo (partner + no invoice)
+    const { data, error } = await supabase.rpc('add_purchase_payment_detail', { p_payload: payload });
     if (error) throw error;
 
     const r = data || {};
@@ -690,16 +1127,16 @@ async function loadPayments() {
 
     return `
       <tr>
-        <td style="font-family:monospace;font-size:12px;">${esc(r.payment_no)}</td>
-        <td>${fmtDate(r.payment_date)}</td>
-        <td>${esc(r.currency)}</td>
-        <td style="font-size:12px;">${esc(r.bank_coa_code)}</td>
-        <td class="num">${fmt(r.total_amount)}</td>
-        <td class="num">${fmt(totalIdrRow)}</td>
-        <td class="num" style="color:${selisihColor};">${selisihLabel}</td>
-        <td style="font-size:12px;">${invNos.length ? invNos.map(esc).join(', ') : '—'}</td>
-        <td style="font-size:12px;color:#6b7280;">${esc(r.note || '')}</td>
-        <td>
+        <td data-label="Payment No" style="font-family:monospace;font-size:12px;">${esc(r.payment_no)}</td>
+        <td data-label="Tanggal">${fmtDate(r.payment_date)}</td>
+        <td data-label="Curr">${esc(r.currency)}</td>
+        <td data-label="Bank" style="font-size:12px;">${esc(r.bank_coa_code)}</td>
+        <td data-label="Total" class="num">${fmt(r.total_amount)}</td>
+        <td data-label="Total IDR" class="num">${fmt(totalIdrRow)}</td>
+        <td data-label="Selisih Kurs" class="num" style="color:${selisihColor};">${selisihLabel}</td>
+        <td data-label="Invoice" style="font-size:12px;">${invNos.length ? invNos.map(esc).join(', ') : '—'}</td>
+        <td data-label="Catatan" style="font-size:12px;color:#6b7280;">${esc(r.note || '')}</td>
+        <td data-label="Aksi">
           ${state.canDeletePayment
             ? `<button class="btn-del-pay" data-id="${r.id}" data-no="${esc(r.payment_no)}"
                        style="background:#fee2e2;color:#991b1b;border:none;border-radius:5px;padding:4px 8px;font-size:12px;cursor:pointer;">
@@ -729,10 +1166,437 @@ async function deletePayment(paymentId, paymentNo) {
     await loadPaymentInvoices();
     await loadPayments();
     if (state.activeTab === 'invoice') await loadInvoices();
+    // v11.66 — kalau modal detail sedang terbuka, segarkan riwayat pembayarannya.
+    if (state.detailInvoiceId) await openDetail(state.detailInvoiceId);
   } catch (err) {
     toast('Gagal hapus: ' + (err.message || err), true);
   }
 }
+
+// ============================================================
+// TAB RENCANA BAYAR (antrian prioritas hutang)
+// ============================================================
+// Grand Total kumulatif PER CURRENCY: total rencana bayar dengan
+// plan_date <= tanggal baris ini. Baris bertanggal sama dihitung
+// berurutan mengikuti sort_order (urutan antrian).
+// Urutan tampil antrian = TANGGAL RENCANA (terdekat di atas), lalu sort_order
+// (prioritas manual antar invoice bertanggal SAMA), lalu id sebagai penentu
+// terakhir. Konsekuensi: begitu tanggal diubah, baris langsung pindah posisi.
+function sortPlansForDisplay(plans) {
+  return [...(plans || [])].sort((a, b) => {
+    const da = a.plan_date || '';
+    const db = b.plan_date || '';
+    if (da !== db) return da < db ? -1 : 1;
+    const sa = Number(a.sort_order) || 0;
+    const sb = Number(b.sort_order) || 0;
+    if (sa !== sb) return sa - sb;
+    return (Number(a.id) || 0) - (Number(b.id) || 0);
+  });
+}
+
+function planGrandTotals(plans) {
+  const sorted = sortPlansForDisplay(plans);
+  const cum = { IDR: 0, USD: 0 };
+  const map = {};
+  sorted.forEach(p => {
+    const cur = p.currency === 'USD' ? 'USD' : 'IDR';
+    cum[cur] += Number(p.plan_amount) || 0;
+    map[p.id] = { IDR: cum.IDR, USD: cum.USD };
+  });
+  return map;
+}
+
+function renderPlans() {
+  const tbody = document.getElementById('tbody-plans');
+  const tfoot = document.getElementById('tfoot-plans');
+  if (!tbody) return;
+
+  const plans = state.plans || [];
+
+  if (!plans.length) {
+    tbody.innerHTML = '<tr><td colspan="13" style="text-align:center;color:#9ca3af;padding:16px;">Belum ada invoice di antrian rencana bayar.</td></tr>';
+    if (tfoot) tfoot.innerHTML = '';
+    return;
+  }
+
+  const grand = planGrandTotals(plans);
+  const totals = { IDR: 0, USD: 0 };
+  plans.forEach(p => {
+    totals[p.currency === 'USD' ? 'USD' : 'IDR'] += Number(p.plan_amount) || 0;
+  });
+
+  const canEdit = state.canManagePlan;
+  const lastIdx = plans.length - 1;
+  const sameDate = (x, y) => ((x?.plan_date || '') === (y?.plan_date || ''));
+
+  tbody.innerHTML = plans.map((p, idx) => {
+    const upAllowed = idx > 0 && sameDate(p, plans[idx - 1]);
+    const downAllowed = idx < lastIdx && sameDate(p, plans[idx + 1]);
+    const cur = p.currency === 'USD' ? 'USD' : 'IDR';
+    const g = grand[p.id] || { IDR: 0, USD: 0 };
+    const gVal = cur === 'USD' ? g.USD : g.IDR;
+    const inv = p.invoice || {};
+    const partner = inv.partner || {};
+    const amountValue = String(Number(p.plan_amount || 0));
+
+    return `
+      <tr data-plan-row="${p.id}">
+        <td data-label="No" class="plan-seq">
+          <span class="plan-num">${idx + 1}</span>
+          ${canEdit ? `
+            <span class="plan-move">
+              <button type="button" class="plan-move-btn" data-move="${p.id}" data-dir="up"
+                      title="${upAllowed ? 'Naikkan prioritas (tanggal sama)' : 'Tidak ada invoice bertanggal sama di atasnya'}"
+                      ${upAllowed ? '' : 'disabled'}>▲</button>
+              <button type="button" class="plan-move-btn" data-move="${p.id}" data-dir="down"
+                      title="${downAllowed ? 'Turunkan prioritas (tanggal sama)' : 'Tidak ada invoice bertanggal sama di bawahnya'}"
+                      ${downAllowed ? '' : 'disabled'}>▼</button>
+            </span>` : ''}
+        </td>
+        <td data-label="Invoice" style="font-family:monospace;font-size:12px;">${esc(inv.invoice_no || '—')}</td>
+        <td data-label="Vendor">${esc(partner.name || '—')}</td>
+        <td data-label="Curr">${esc(cur)}</td>
+        <td data-label="Jatuh Tempo">${fmtDate(inv.due_date)}</td>
+        <td data-label="Subtotal" class="num">${fmt(inv.subtotal)}</td>
+        <td data-label="Sudah Bayar" class="num" style="color:#6b7280;">${fmt(p.paid_amount)}</td>
+        <td data-label="Sisa" class="num" style="color:#b45309;font-weight:600;">${fmt(p.sisa)}</td>
+        <td data-label="Tgl Rencana">
+          ${canEdit
+            ? `<input type="date" class="input plan-date-input" data-plan-id="${p.id}" value="${esc(p.plan_date || '')}">`
+            : fmtDate(p.plan_date)}
+        </td>
+        <td data-label="Rencana Bayar" class="num">
+          ${canEdit
+            ? `<input type="text" class="input plan-amount-input" data-plan-id="${p.id}"
+                      inputmode="decimal" value="${amountValue}">`
+            : fmt(p.plan_amount)}
+        </td>
+        <td data-label="Grand Total" class="num plan-grand"
+            title="Kumulatif s/d tanggal ini — IDR: ${fmt(g.IDR)} · USD: ${fmt(g.USD)}">${fmt(gVal)}</td>
+        <td data-label="Catatan" style="font-size:12px;color:#6b7280;">${esc(p.note || '')}</td>
+        <td data-label="Aksi">
+          ${canEdit
+            ? `<button type="button" class="btn-plan-del" data-plan-del="${p.id}"
+                       title="Keluarkan dari antrian">Hapus</button>`
+            : '—'}
+        </td>
+      </tr>`;
+  }).join('');
+
+  if (tfoot) {
+    const parts = [];
+    if (totals.IDR) parts.push('IDR ' + fmt(totals.IDR));
+    if (totals.USD) parts.push('USD ' + fmt(totals.USD));
+    tfoot.innerHTML = `
+      <tr style="background:#f9fafb;">
+        <td colspan="9" style="text-align:right;font-weight:600;">Total rencana bayar</td>
+        <td colspan="2" class="num" style="font-weight:700;">${parts.join(' · ') || '—'}</td>
+        <td colspan="2"></td>
+      </tr>`;
+  }
+
+  tbody.querySelectorAll('[data-move]').forEach(btn => {
+    btn.addEventListener('click', () => movePlan(Number(btn.dataset.move), btn.dataset.dir));
+  });
+  tbody.querySelectorAll('[data-plan-del]').forEach(btn => {
+    btn.addEventListener('click', () => deletePlan(Number(btn.dataset.planDel)));
+  });
+  tbody.querySelectorAll('.plan-date-input').forEach(inp => {
+    inp.addEventListener('change', () => savePlanInline(Number(inp.dataset.planId)));
+  });
+  tbody.querySelectorAll('.plan-amount-input').forEach(inp => {
+    inp.addEventListener('change', () => savePlanInline(Number(inp.dataset.planId)));
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+    });
+  });
+}
+
+async function loadPlans() {
+  const tbody = document.getElementById('tbody-plans');
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="13" style="text-align:center;color:#9ca3af;padding:16px;">Memuat...</td></tr>';
+
+  try {
+    state.plans = sortPlansForDisplay(await listPaymentPlans());
+    state.plansLoaded = true;
+    renderPlans();
+    try {
+      await fillPlanInvoiceOptions();
+    } catch (optErr) {
+      console.warn('opsi invoice rencana bayar:', optErr);
+    }
+  } catch (err) {
+    console.error('loadPlans:', err);
+    tbody.innerHTML = `<tr><td colspan="13" style="text-align:center;color:#dc2626;padding:16px;">Error: ${esc(err.message || err)}</td></tr>`;
+    const tfoot = document.getElementById('tfoot-plans');
+    if (tfoot) tfoot.innerHTML = '';
+  }
+}
+
+// Dropdown invoice: hanya invoice bersisa > 0 yang BELUM ada di antrian.
+async function fillPlanInvoiceOptions() {
+  const sel = document.getElementById('plInvoice');
+  if (!sel) return;
+
+  if (!(state.payInvoicesCache || []).length) {
+    await loadPaymentInvoices();
+  }
+  renderPlanInvoiceOptions();
+}
+
+// Filter pencarian: setiap kata yang diketik harus cocok dengan nomor invoice
+// ATAU nama vendor (tidak peka huruf besar/kecil).
+function planInvoiceMatches(inv, q) {
+  if (!q) return true;
+  const hay = `${inv.invoice_no || ''} ${inv.partner?.name || ''}`.toLowerCase();
+  return q.split(/\s+/).filter(Boolean).every(tok => hay.includes(tok));
+}
+
+// Render ulang opsi dropdown sesuai kotak pencarian (tanpa query ulang ke DB).
+function renderPlanInvoiceOptions() {
+  const sel = document.getElementById('plInvoice');
+  if (!sel) return;
+
+  const q = (state.planInvoiceSearch || '').trim().toLowerCase();
+  const qRaw = (state.planInvoiceSearch || '').trim();
+  const queued = new Set((state.plans || []).map(p => Number(p.invoice_id)));
+  const available = (state.payInvoicesCache || []).filter(i =>
+    Number(i.sisa) > 0.01 && !queued.has(Number(i.id))
+  );
+  const matches = available.filter(i => planInvoiceMatches(i, q));
+
+  const prev = sel.value;
+  const prevItem = prev ? available.find(i => String(i.id) === prev) : null;
+  // Invoice yang sudah terpilih tetap ditampilkan walau tidak cocok pencarian,
+  // supaya mengetik di kotak cari tidak menghapus pilihan secara diam-diam.
+  const list = (prevItem && !matches.includes(prevItem)) ? [prevItem, ...matches] : matches;
+
+  sel.innerHTML = '<option value="">— pilih invoice —</option>' + list.map(i =>
+    `<option value="${i.id}" data-curr="${esc(i.currency || 'IDR')}" data-sisa="${Number(i.sisa) || 0}">` +
+    `${esc(i.invoice_no)} — ${esc(i.partner?.name || '')} — sisa ${esc(i.currency || 'IDR')} ${fmt(i.sisa)}</option>`
+  ).join('');
+
+  sel.value = prevItem ? prev : '';
+
+  const countEl = document.getElementById('plInvCount');
+  if (countEl) {
+    if (!available.length) {
+      countEl.textContent = 'Tidak ada invoice bersisa yang belum masuk antrian.';
+    } else if (q) {
+      countEl.textContent = matches.length
+        ? `${matches.length} dari ${available.length} invoice cocok dengan "${qRaw}".`
+        : `Tidak ada invoice cocok dengan "${qRaw}".`;
+    } else {
+      countEl.textContent = `${available.length} invoice siap dipilih — ketik nomor invoice / vendor untuk memfilter.`;
+    }
+  }
+
+  onPlanInvoiceChange();
+}
+
+function onPlanInvoiceChange() {
+  const sel = document.getElementById('plInvoice');
+  const hint = document.getElementById('plInvoiceHint');
+  const curLabel = document.getElementById('plCurLabel');
+  const amountEl = document.getElementById('plAmount');
+  if (!sel) return;
+
+  const opt = (sel.selectedOptions && sel.selectedOptions[0]) || null;
+  const cur = opt?.dataset?.curr || '';
+  const sisa = Number(opt?.dataset?.sisa || 0);
+
+  if (curLabel) curLabel.textContent = cur || 'IDR';
+  if (opt && opt.value) {
+    if (hint) hint.textContent = `Sisa hutang ${cur} ${fmt(sisa)} — nominal boleh parsial.`;
+    if (amountEl) amountEl.placeholder = `maks ${fmt(sisa)}`;
+  } else {
+    if (hint) hint.textContent = '';
+    if (amountEl) amountEl.placeholder = 'boleh parsial';
+  }
+}
+
+function resetPlanForm() {
+  const sel = document.getElementById('plInvoice');
+  if (sel) sel.value = '';
+  const searchEl = document.getElementById('plInvSearch');
+  if (searchEl) searchEl.value = '';
+  state.planInvoiceSearch = '';
+  const amountEl = document.getElementById('plAmount');
+  if (amountEl) amountEl.value = '';
+  const noteEl = document.getElementById('plNote');
+  if (noteEl) noteEl.value = '';
+  const dateEl = document.getElementById('plDate');
+  if (dateEl) dateEl.value = new Date().toISOString().slice(0, 10);
+  renderPlanInvoiceOptions();          // tampilkan lagi seluruh opsi
+  void fillPlanInvoiceOptions();       // pastikan cache invoice terisi bila belum
+  onPlanInvoiceChange();
+}
+
+async function submitPlan() {
+  if (!state.canManagePlan) { toast('Tidak ada akses mengelola rencana bayar', true); return; }
+
+  const sel = document.getElementById('plInvoice');
+  const dateEl = document.getElementById('plDate');
+  const amountEl = document.getElementById('plAmount');
+  const noteEl = document.getElementById('plNote');
+
+  const invoiceId = Number(sel?.value || 0);
+  const planDate = dateEl?.value || '';
+  const currency = sel?.selectedOptions?.[0]?.dataset?.curr || 'IDR';
+  const amountRaw = amountEl?.value || '';
+  const amount = currency === 'USD' ? parseNumberUsd(amountRaw) : parseNumberId(amountRaw);
+  const note = (noteEl?.value || '').trim() || null;
+
+  if (!invoiceId) { toast('Pilih invoice dulu', true); return; }
+  if (!planDate) { toast('Tanggal rencana wajib diisi', true); return; }
+  if (!amount || isNaN(amount) || amount <= 0) { toast('Jumlah rencana bayar harus > 0', true); return; }
+
+  const btn = document.getElementById('plSaveBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
+
+  try {
+    await addPaymentPlan({
+      invoice_id: invoiceId,
+      plan_date: planDate,
+      plan_amount: amount,
+      note
+    });
+    toast(`✓ Invoice masuk antrian rencana bayar (${currency} ${fmt(amount)})`);
+    resetPlanForm();
+    document.getElementById('plInvSearch')?.focus();
+    await loadPlans();
+  } catch (err) {
+    toast('Gagal: ' + (err.message || err), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Tambah ke Antrian'; }
+  }
+}
+
+// Simpan perubahan inline (tanggal / nominal) satu baris antrian.
+async function savePlanInline(planId) {
+  if (!state.canManagePlan) return;
+
+  const plan = (state.plans || []).find(p => Number(p.id) === planId);
+  if (!plan) return;
+
+  const tr = document.querySelector(`#tbody-plans tr[data-plan-row="${planId}"]`);
+  if (!tr) return;
+
+  const dateVal = tr.querySelector('.plan-date-input')?.value || '';
+  const amountRaw = tr.querySelector('.plan-amount-input')?.value || '';
+  const currency = plan.currency === 'USD' ? 'USD' : 'IDR';
+  const amount = currency === 'USD' ? parseNumberUsd(amountRaw) : parseNumberId(amountRaw);
+
+  if (!dateVal) {
+    toast('Tanggal rencana wajib diisi', true);
+    renderPlans();
+    return;
+  }
+  if (!amount || isNaN(amount) || amount <= 0) {
+    toast('Jumlah rencana bayar harus > 0', true);
+    renderPlans();
+    return;
+  }
+
+  const sameDate = dateVal === (plan.plan_date || '');
+  const sameAmount = Math.abs(amount - Number(plan.plan_amount || 0)) < 0.005;
+  if (sameDate && sameAmount) return;
+
+  try {
+    await updatePaymentPlan({
+      id: planId,
+      plan_date: dateVal,
+      plan_amount: amount,
+      note: plan.note || null
+    });
+    toast(sameDate
+      ? 'Rencana bayar diperbarui'
+      : '✓ Tanggal diubah — antrian diurutkan ulang menurut tanggal');
+    await loadPlans();
+  } catch (err) {
+    toast('Gagal simpan: ' + (err.message || err), true);
+    await loadPlans(); // kembalikan nilai dari server
+  }
+}
+
+async function movePlan(planId, direction) {
+  if (!state.canManagePlan) { toast('Tidak ada akses mengubah urutan', true); return; }
+  try {
+    await movePaymentPlan(planId, direction);
+    await loadPlans();
+  } catch (err) {
+    toast('Gagal geser urutan: ' + (err.message || err), true);
+  }
+}
+
+async function deletePlan(planId) {
+  if (!state.canManagePlan) { toast('Tidak ada akses menghapus antrian', true); return; }
+
+  const plan = (state.plans || []).find(p => Number(p.id) === planId);
+  const label = plan?.invoice?.invoice_no || `#${planId}`;
+  if (!confirm(`Keluarkan ${label} dari antrian rencana bayar?`)) return;
+
+  try {
+    await deletePaymentPlan(planId);
+    toast(`✓ ${label} keluar dari antrian`);
+    await loadPlans();
+  } catch (err) {
+    toast('Gagal hapus: ' + (err.message || err), true);
+  }
+}
+
+function bindPlanTab() {
+  const dateEl = document.getElementById('plDate');
+  if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0, 10);
+
+  const formCard = document.getElementById('planFormCard');
+  if (formCard) formCard.style.display = state.canManagePlan ? 'block' : 'none';
+
+  document.getElementById('plInvoice')?.addEventListener('change', onPlanInvoiceChange);
+  document.getElementById('plSaveBtn')?.addEventListener('click', submitPlan);
+  document.getElementById('plResetBtn')?.addEventListener('click', resetPlanForm);
+
+  // Kotak pencarian invoice/vendor: filter opsi dropdown tanpa query ulang.
+  const searchEl = document.getElementById('plInvSearch');
+  if (searchEl) {
+    let tmr = null;
+    const applySearch = () => {
+      state.planInvoiceSearch = searchEl.value || '';
+      renderPlanInvoiceOptions();
+    };
+    searchEl.addEventListener('input', () => {
+      clearTimeout(tmr);
+      tmr = setTimeout(applySearch, 200);
+    });
+    searchEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        searchEl.value = '';
+        applySearch();
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(tmr);
+        applySearch();
+        // Enter = pilih hasil pertama, lalu langsung ke kolom nominal.
+        const sel = document.getElementById('plInvoice');
+        if (sel && sel.options.length > 1) {
+          sel.selectedIndex = 1;
+          onPlanInvoiceChange();
+          document.getElementById('plAmount')?.focus();
+        }
+      }
+    });
+  }
+
+  document.getElementById('planRefreshBtn')?.addEventListener('click', async () => {
+    state.plansLoaded = false;
+    await loadPlans();
+  });
+}
+
 
 // ============================================================
 // AGING
@@ -751,19 +1615,19 @@ async function loadAging() {
       t0 += r.b0_30; t31 += r.b31_60; t60 += r.b60p; tAll += r.total;
       return `
         <tr>
-          <td>${esc(r.name)}</td>
-          <td class="num">${fmt(r.b0_30)}</td>
-          <td class="num">${fmt(r.b31_60)}</td>
-          <td class="num">${fmt(r.b60p)}</td>
-          <td class="num" style="font-weight:600;">${fmt(r.total)}</td>
+          <td data-label="Vendor">${esc(r.name)}</td>
+          <td data-label="0–30 hari" class="num">${fmt(r.b0_30)}</td>
+          <td data-label="31–60 hari" class="num">${fmt(r.b31_60)}</td>
+          <td data-label="60+ hari" class="num">${fmt(r.b60p)}</td>
+          <td data-label="Total" class="num" style="font-weight:600;">${fmt(r.total)}</td>
         </tr>`;
     }).join('') + `
       <tr style="background:#f9fafb;font-weight:600;">
-        <td>TOTAL</td>
-        <td class="num">${fmt(t0)}</td>
-        <td class="num">${fmt(t31)}</td>
-        <td class="num">${fmt(t60)}</td>
-        <td class="num">${fmt(tAll)}</td>
+        <td data-label="Vendor">TOTAL</td>
+        <td data-label="0–30 hari" class="num">${fmt(t0)}</td>
+        <td data-label="31–60 hari" class="num">${fmt(t31)}</td>
+        <td data-label="60+ hari" class="num">${fmt(t60)}</td>
+        <td data-label="Total" class="num">${fmt(tAll)}</td>
       </tr>`;
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="5" style="color:#dc2626;">${esc(err.message)}</td></tr>`;
@@ -824,7 +1688,7 @@ function addAllocRow() {
   const invoices = state.clearingInvoices || [];
 
   tr.innerHTML = `
-    <td>
+    <td data-label="Invoice">
       <select class="alloc-invoice" required style="width:100%;padding:6px;border:1px solid #d0d5dd;border-radius:6px;">
         <option value="">— pilih invoice —</option>
         ${invoices.map(i =>
@@ -832,16 +1696,16 @@ function addAllocRow() {
         ).join('')}
       </select>
     </td>
-    <td>
+    <td data-label="Line (opsional)">
       <select class="alloc-line" style="width:100%;padding:6px;border:1px solid #d0d5dd;border-radius:6px;">
         <option value="">— (invoice saja) —</option>
       </select>
     </td>
-    <td class="num">
+    <td data-label="Jumlah (IDR)" class="num">
       <input type="number" class="alloc-amount" step="0.01" min="0.01" required
              style="width:100%;padding:6px;border:1px solid #d0d5dd;border-radius:6px;text-align:right;">
     </td>
-    <td>
+    <td data-label="Catatan">
       <input type="text" class="alloc-note" maxlength="200"
              style="width:100%;padding:6px;border:1px solid #d0d5dd;border-radius:6px;">
     </td>
@@ -985,13 +1849,13 @@ async function loadClearingHistory() {
 
   tbody.innerHTML = data.map(r => `
     <tr>
-      <td>${fmtDate(r.clearing_date)}</td>
-      <td style="font-family:monospace;font-size:12px;">${esc(r.invoice?.invoice_no || '—')}</td>
-      <td>${r.line?.line_no ?? '—'} — ${esc(r.line?.display_name || '—')}</td>
-      <td class="num">${fmt(r.amount_idr)}</td>
-      <td>${esc(r.note || '')}</td>
-      <td>${r.journal_id ? `<span style="background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:4px;">JV</span>` : '—'}</td>
-      <td>${r.created_at ? new Date(r.created_at).toLocaleString('id-ID') : '—'}</td>
+      <td data-label="Tanggal">${fmtDate(r.clearing_date)}</td>
+      <td data-label="Invoice" style="font-family:monospace;font-size:12px;">${esc(r.invoice?.invoice_no || '—')}</td>
+      <td data-label="Line">${r.line?.line_no ?? '—'} — ${esc(r.line?.display_name || '—')}</td>
+      <td data-label="Jumlah (IDR)" class="num">${fmt(r.amount_idr)}</td>
+      <td data-label="Catatan">${esc(r.note || '')}</td>
+      <td data-label="Jurnal">${r.journal_id ? `<span style="background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:4px;">JV</span>` : '—'}</td>
+      <td data-label="Oleh">${r.created_at ? fmtTglWaktu(r.created_at) : '—'}</td>
     </tr>
   `).join('');
 }
@@ -1131,7 +1995,6 @@ function bindFilters() {
   if (!role) return;
 
   document.getElementById('logoutBtn').addEventListener('click', logout);
-  document.getElementById('roleBadge').textContent = `(${role})`;
 
   await preloadPermissions();
   await renderNav(document.getElementById('mainNav'), 'hutang');
@@ -1142,10 +2005,18 @@ function bindFilters() {
   state.canCreatePayment = await hasPermission('finance.hutang.payment.create');
   state.canDeletePayment = await hasPermission('finance.hutang.payment.delete');
   state.canManage        = await hasPermission('finance.hutang.manage');
+  state.canManagePlan    = await hasPermission('finance.hutang.plan.manage');
+  state.canViewPlan      = state.canManagePlan || await hasPermission('finance.hutang.plan.view');
+  // v11.66 — tombol "Lihat Jurnal" di riwayat pembayaran hanya untuk yang
+  // boleh membuka halaman Jurnal. Dicek lewat page_access (canAccess), bukan
+  // hasPermission('finance.journal.view') — kunci itu hanya dipakai untuk
+  // menampilkan menu dan tidak ada di tabel permissions.
+  state.canViewJournal   = await canAccess('journal');
 
   const tabPerms = {
     invoice: state.canViewInvoice,
     payment: state.canViewInvoice,
+    plan:    state.canViewPlan,
     aging:   state.canViewAging,
     clearing: state.canManage
   };
@@ -1155,6 +2026,11 @@ function bindFilters() {
     if (tabPerms[tab] === false) btn.style.display = 'none';
     else if (tabPerms[tab] === true && !firstAllowed) firstAllowed = tab;
   });
+
+  // v11.66 — tautan langsung dari halaman Jurnal: hutang.html?tab=payment.
+  // Hanya dipakai bila tab tersebut memang boleh diakses role ini.
+  const tabParam = new URLSearchParams(location.search).get('tab');
+  if (tabParam && tabPerms[tabParam] === true) firstAllowed = tabParam;
 
   if (!firstAllowed) {
     document.body.innerHTML = '<div style="padding:40px;text-align:center;color:#dc2626;">Anda tidak punya akses ke halaman ini.</div>';
@@ -1170,6 +2046,7 @@ function bindFilters() {
   bindTabs();
   bindFilters();
   bindPaymentTab();
+  bindPlanTab();
 
   const formCard = document.getElementById('paymentFormCard');
   formCard.style.display = state.canCreatePayment ? 'block' : 'none';
@@ -1191,6 +2068,7 @@ function bindFilters() {
 
   if (state.activeTab === 'invoice') await loadInvoices();
   else if (state.activeTab === 'aging') await loadAging();
+  else if (state.activeTab === 'plan') await loadPlans();
   else if (state.activeTab === 'payment') {
     await loadPaymentInvoices();
     state.paymentsLoaded = true;

@@ -121,11 +121,49 @@
       padding: 8px 10px; border-bottom: 1px solid #e5e7eb; vertical-align: top;
     }
     .items-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    /* v11.88 — catatan padanan satuan (mis. "(320 kg)" atau "= 2 drum") */
+    .items-table td .line-alt {
+      font-size: 10px;
+      font-weight: 400;
+      color: #6b7280;
+      line-height: 1.3;
+      margin-top: 2px;
+    }
     .items-table tbody tr:last-child td { border-bottom: 1px solid #d1d5db; }
     .items-table tfoot td { padding: 8px 10px; font-weight: 600; }
     .items-table tfoot td.label { text-align: right; color: #374151; }
     .items-table tfoot td.value { text-align: right; font-variant-numeric: tabular-nums; }
     .items-table tfoot tr.grand td { background: #eff6ff; font-size: 14px; color: #1e40af; }
+
+    /* v11.137 — blok "Perhitungan PPN" untuk invoice dengan harga jual yang
+       SUDAH termasuk PPN (sales_orders.ppn_included). Isinya murni
+       administrasi pajak: DPP, PPN, dan grand total (DPP + PPN) yang nilainya
+       dijamin persis sama dengan GRAND TOTAL tabel item di atasnya. */
+    .ppn-calc-invoice {
+      margin-top: 10px;
+      border: 1px solid #bfdbfe;
+      border-radius: 6px;
+      overflow: hidden;
+      page-break-inside: avoid;
+    }
+    .ppn-calc-invoice .ppn-calc-title {
+      background: #eff6ff; color: #1e40af;
+      font-size: 11px; font-weight: 700; text-transform: uppercase;
+      padding: 6px 10px;
+    }
+    .ppn-calc-invoice table { width: 100%; border-collapse: collapse; }
+    .ppn-calc-invoice td {
+      padding: 5px 10px; font-size: 11px; color: #374151;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .ppn-calc-invoice td.num {
+      text-align: right; font-variant-numeric: tabular-nums;
+      white-space: nowrap; width: 40%;
+    }
+    .ppn-calc-invoice tr.total td {
+      border-bottom: none; font-weight: 700; color: #1e40af;
+      background: #f8fbff;
+    }
 
     .payment-section {
       display: grid;
@@ -224,26 +262,91 @@
     import { getCompanyProfile } from './js/company.js';
     import { listBankAccounts } from './js/bank-accounts.js';
     import { supabase } from './js/supabase-client.js';
+    // v11.169 — format tanggal cetak: "18 Desember 2026" (js/date-format.js)
+    import { fmtTglPanjang, fmtTglWaktu } from './js/date-format.js?v=11.175';
+
+    // v11.88 — penanda build (verifikasi cache di browser / edge Vercel)
+    // v11.92.3 — nama pada blok "Ditagihkan Kepada" memakai partners.legal_name
+    //            (fallback ke partners.name).
+    // v11.124  — invoice multi-valuta (USD): nominal USD + kurs + setara rupiah.
+    // v11.127  — setara rupiah / PPN dalam rupiah / baris kurs di footer
+    //            TIDAK dicetak lagi (permintaan pemilik: invoice USD murni USD).
+    // v11.131  — SO tanpa PPN (sales_orders.is_export = true): baris PPN tidak
+    //            dicetak, diganti keterangan "Tidak dipungut". Invoice normal
+    //            (IDR maupun USD) TIDAK berubah.
+    // v11.137  — SO harga SUDAH termasuk PPN (sales_orders.ppn_included = true):
+    //            blok "Perhitungan PPN" menampilkan DPP, PPN 11%, dan grand
+    //            total yang sama dengan nilai tagihan; label DPP dibentuk dari
+    //            ppnRate (tanpa "111%" hardcode). Invoice normal/non-PPN tidak
+    //            berubah.
+    const BUILD = 'v11.137';
+    document.body.dataset.build = BUILD;
+    console.log('[invoice-print] build', BUILD);
 
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
     }[c]));
 
-    function fmtMoney(n) {
-      return 'Rp ' + Number(n || 0).toLocaleString('id-ID', {
+    // v11.92.3 — nama yang tercetak di Invoice: `legal_name` (nama lengkap)
+    // kalau diisi, kalau tidak pakai `name`. Dropdown aplikasi tetap `name`.
+    const printPartnerName = p =>
+      String(p?.legal_name ?? '').trim() || String(p?.name ?? '').trim();
+
+    // v11.124 — invoice bisa dalam USD (SO valas). Nominal dicetak dalam mata
+    // uang SO; pemanggil tanpa argumen kedua tetap rupiah (perilaku lama).
+    function fmtMoney(n, cur = 'IDR') {
+      const v = Number(n || 0);
+      if (String(cur || 'IDR').trim().toUpperCase() === 'USD') {
+        return 'USD ' + v.toLocaleString('id-ID', {
+          minimumFractionDigits: 2, maximumFractionDigits: 2
+        });
+      }
+      return 'Rp ' + v.toLocaleString('id-ID', {
         minimumFractionDigits: 0, maximumFractionDigits: 2
       });
+    }
+    function fmtKurs(n) {
+      return 'Rp ' + Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 4 });
     }
     function fmtQty(n) {
       return Number(n || 0).toLocaleString('id-ID', {
         minimumFractionDigits: 0, maximumFractionDigits: 4
       });
     }
+
+    // ============================================================
+    // v11.88 — SATUAN JUAL & KEMASAN (konvensi sama dengan halaman SO)
+    //   sell_unit='drum' -> qty & harga yang tercetak adalah per kemasan;
+    //   catatan kecil di bawah qty menampilkan padanan satuan dasar.
+    //   sell_unit kosong/NULL (SO lama) -> dianggap jual satuan dasar.
+    // ============================================================
+    const LTR_UNITS = new Set(['ltr', 'liter', 'lt']);
+
+    function packInfoOf(l) {
+      const it = l.items || {};
+      const baseUnit = String(it.unit || '').trim();
+      const isLtr = LTR_UNITS.has(baseUnit.toLowerCase());
+      const isi = Number(l.pack_size) ||
+        Number(isLtr ? it.packaging_isi_ltr : it.packaging_isi_kg) || 0;
+      const label = String(l.pack_label || it.packaging_nama || '').trim() || 'Drum';
+      return { label, isi: isi > 0 ? isi : 0, baseUnit };
+    }
+
+    // "2 drum" / "2 drum + 50 kg" / "50 kg (belum 1 drum)"
+    function fmtPacksOf(qtyBase, pack) {
+      const q = Number(qtyBase) || 0;
+      if (!pack || !pack.isi || q <= 0) return '';
+      const label = String(pack.label || 'Drum').toLowerCase();
+      const full = Math.floor(q / pack.isi + 1e-9);
+      const rest = q - full * pack.isi;
+      if (Math.abs(rest) < 1e-6) return `${fmtQty(full)} ${label}`;
+      if (full === 0) return `${fmtQty(rest)} ${pack.baseUnit} (belum 1 ${label})`;
+      return `${fmtQty(full)} ${label} + ${fmtQty(rest)} ${pack.baseUnit}`;
+    }
+    // v11.169 — 18 Desember 2026 (lewat js/date-format.js)
     function fmtDate(d) {
       if (!d) return '—';
-      return new Date(d).toLocaleDateString('id-ID', {
-        day: '2-digit', month: 'long', year: 'numeric'
-      });
+      return fmtTglPanjang(d, String(d));
     }
     function daysBetween(a, b) {
       return Math.floor((new Date(b) - new Date(a)) / (1000 * 60 * 60 * 24));
@@ -278,22 +381,32 @@
           .from('sales_orders')
           .select(`
             *,
-            partners!inner(code, name, phone, email, address)
+            partners!inner(*)
           `)
           .eq('id', soId)
           .single();
         if (soErr) throw soErr;
 
-        // v7.F3 — fix: 'posted' → 'approved'
-        if (so.status !== 'approved') {
-          throw new Error(`SO belum approved (status: ${so.status}). Invoice hanya bisa dibuat untuk SO approved.`);
+        // v11.85 — FIX: setelah DO di-mark delivered, mark_do_delivered() mengubah
+        // sales_orders.status menjadi 'posted' (SQL-16e), sehingga gate lama
+        // (hanya 'approved') membuat invoice SELALU gagal dicetak.
+        // Invoice boleh dicetak untuk SO yang sudah lewat approval:
+        //   approved  = sudah di-approve, barang belum dikirim
+        //   delivered = status lama (legacy)
+        //   posted    = sudah delivered + jurnal penjualan terbentuk
+        const INVOICE_ALLOWED_STATUS = ['approved', 'delivered', 'posted'];
+        if (!INVOICE_ALLOWED_STATUS.includes(so.status)) {
+          throw new Error(
+            `Invoice belum bisa dicetak (status SO: ${so.status}). ` +
+            `Invoice hanya untuk SO yang sudah approved / delivered / posted.`
+          );
         }
         currentSO = so;
 
         // Fetch lines — v7.F3: tambah display_name, display_name_source
         const { data: lines, error: lErr } = await supabase
           .from('sales_order_lines')
-          .select('*, display_name, display_name_source, items!inner(sku, name, unit)')
+          .select('*, display_name, display_name_source, items!inner(sku, name, unit, packaging_nama, packaging_isi_kg, packaging_isi_ltr)')
           .eq('so_id', soId)
           .order('id');
         if (lErr) throw lErr;
@@ -341,7 +454,7 @@
             <div style="font-size:16px;font-weight:600;margin-bottom:8px;">Gagal memuat Invoice</div>
             <div>${esc(err.message || err)}</div>
             <div style="margin-top:16px;font-size:12px;color:#9ca3af;">
-              Pastikan URL memiliki <code>?id=</code> SO yang valid (status approved).
+              Pastikan URL memiliki <code>?id=</code> SO yang valid (status approved / delivered / posted).
             </div>
           </div>`;
       }
@@ -388,9 +501,39 @@
       const company = currentCompany;
       const partner = so.partners;
 
+      // v11.136 — catatan invoice (sales_orders.invoice_note, diisi finance/
+      // gudang/supervisor/admin+ lewat RPC set_invoice_note) dan catatan SO
+      // (sales_orders.description) dicetak di blok "Catatan" bila ada.
+      const invoiceNote = String(so.invoice_note || '').trim();
+      const soNote = String(so.description || '').trim();
+
       const totalAmount = Number(so.total_amount);
       const ppnAmount = Number(so.ppn_amount);
       const grandTotal = Number(so.grand_total);
+
+      // v11.124 — mata uang SO (IDR/USD): seluruh nominal dicetak dalam mata
+      // uang SO.
+      // v11.127 — setara rupiah, PPN dalam rupiah, dan baris kurs di footer
+      // TIDAK dicetak lagi (permintaan pemilik). Invoice USD murni USD.
+      const cur = String(so.currency || 'IDR').trim().toUpperCase() === 'USD' ? 'USD' : 'IDR';
+      const isUsd = cur === 'USD';
+      const kurs = Number(so.exchange_rate || 1) || 1;
+      const money = n => fmtMoney(n, cur);
+      // v11.126 — sales_orders TIDAK punya kolom ppn_rate, sehingga
+      // Number(so.ppn_rate || 0) selalu 0 dan label tarif hilang. Tarif
+      // diturunkan dari nominal tersimpan (tidak mengubah angka apa pun).
+      // v11.137 — dasar tarif = DPP (grand total - PPN), bukan total_amount.
+      // Untuk invoice normal hasilnya sama; untuk harga include PPN
+      // (ppn_included) total_amount sudah termasuk PPN sehingga tanpa
+      // perbaikan ini label tarif akan tercetak 9,91%.
+      const isIncludePpn = !!so.ppn_included;
+      const dppPajak = isIncludePpn
+        ? Math.round((grandTotal - ppnAmount) * 100) / 100
+        : totalAmount;
+      const derivedPpnRate = (dppPajak > 0 && ppnAmount > 0)
+        ? Math.round((ppnAmount / dppPajak) * 10000) / 100
+        : 0;
+      const ppnRate = Number(so.ppn_rate || 0) || derivedPpnRate;
 
       const dueDate = so.due_date || so.so_date;
       const today = new Date().toISOString().slice(0, 10);
@@ -407,15 +550,33 @@
       lines.forEach((l, i) => {
         // v7.F3 — pakai display_name (fallback ke items.name)
         const displayLabel = l.display_name || l.items.name;
+
+        // v11.88 — cetak sesuai SATUAN JUAL yang dipilih di SO
+        const pack = packInfoOf(l);
+        const isDrum = l.sell_unit === 'drum' && Number(l.sell_qty) > 0;
+        const qtyTxt = fmtQty(isDrum ? l.sell_qty : l.qty);
+        const unitTxt = isDrum
+          ? `${pack.label}${pack.isi ? ' ' + fmtQty(pack.isi) + ' ' + (l.items.unit || '') : ''}`.trim()
+          : (l.items.unit || '');
+        const priceTxt = money(isDrum ? l.sell_unit_price : l.unit_price);
+
+        // catatan kecil: jual drum -> "(320 kg)"; jual kg -> "= 2 drum"
+        let alt = '';
+        if (isDrum) {
+          alt = `(${fmtQty(l.qty)} ${esc(l.items.unit || '')})`;
+        } else if (fmtPacksOf(l.qty, pack)) {
+          alt = `= ${esc(fmtPacksOf(l.qty, pack))}`;
+        }
+
         itemsHtml += `
           <tr>
             <td style="text-align:center;">${i + 1}</td>
             <td>${esc(l.items.sku)}</td>
             <td>${esc(displayLabel)}</td>
-            <td class="num">${fmtQty(l.qty)}</td>
-            <td>${esc(l.items.unit)}</td>
-            <td class="num">${fmtMoney(l.unit_price)}</td>
-            <td class="num">${fmtMoney(l.subtotal)}</td>
+            <td class="num">${qtyTxt}${alt ? `<div class="line-alt">${alt}</div>` : ''}</td>
+            <td>${esc(unitTxt)}</td>
+            <td class="num">${priceTxt}</td>
+            <td class="num">${money(l.subtotal)}</td>
           </tr>`;
       });
 
@@ -454,6 +615,9 @@
             <div class="doc-title">INVOICE</div>
             <div class="doc-number">No: <b>${esc(invoiceNo)}</b></div>
             <div class="doc-date">Tanggal: ${fmtDate(so.so_date)}</div>
+            ${isUsd ? `<div class="doc-date" style="font-size:11px;margin-top:4px;font-weight:600;color:#1e40af;">
+              Mata uang: USD · Kurs: ${fmtKurs(kurs)}/USD
+            </div>` : ''}
             <div class="doc-date" style="font-size:11px;margin-top:4px;">
               Ref SO: ${esc(so.so_no)}
               ${doRef ? `<br>Ref DO: ${esc(doRef.do_no)}` : ''}
@@ -464,11 +628,18 @@
         <div class="info-grid">
           <div class="info-block">
             <div class="info-block-title">Ditagihkan Kepada</div>
-            <div class="info-block-name">${esc(partner.name)}</div>
+            <div class="info-block-name">${esc(printPartnerName(partner))}</div>
             <div class="info-block-detail">
-              ${partner.address ? esc(partner.address) + '<br>' : ''}
-              ${partner.phone ? 'Telp: ' + esc(partner.phone) : ''}
-              ${partner.email ? '<br>Email: ' + esc(partner.email) : ''}
+              ${[
+                  ...[partner.address, partner.address2, partner.address3]
+                      .map(v => String(v ?? '').trim())
+                      .filter(Boolean)
+                      .map(esc),
+                  ...(String(partner.contact_person ?? '').trim()
+                      ? ['Up: ' + esc(partner.contact_person)] : []),
+                  ...(partner.phone ? ['Telp: ' + esc(partner.phone)] : []),
+                  ...(partner.email ? ['Email: ' + esc(partner.email)] : [])
+                ].join('<br>')}
             </div>
           </div>
           <div class="info-block">
@@ -500,21 +671,57 @@
             ${itemsHtml || '<tr><td colspan="7" style="text-align:center;color:#9ca3af;">Tidak ada item</td></tr>'}
           </tbody>
           <tfoot>
-            <tr>
+            <!-- v11.137 — harga jual SUDAH termasuk PPN: tabel hanya berisi
+                 subtotal baris lalu GRAND TOTAL (nilai yang dibayar customer).
+                 Rincian pajak dicetak di blok "Perhitungan PPN" di bawah tabel. -->
+            ${isIncludePpn
+              ? ''
+              : `<tr>
               <td colspan="6" class="label">Total</td>
-              <td class="value">${fmtMoney(totalAmount)}</td>
+              <td class="value">${money(totalAmount)}</td>
             </tr>
-            ${ppnAmount > 0 ? `
-            <tr>
+            ${ppnAmount > 0
+              ? `<tr>
+              <td colspan="6" class="label">PPN${ppnRate ? ' ' + fmtQty(ppnRate) + '%' : ''}</td>
+              <td class="value">${money(ppnAmount)}</td>
+            </tr>`
+              : ''}
+            ${(!(ppnAmount > 0) && so.is_export)
+              ? `<tr>
               <td colspan="6" class="label">PPN</td>
-              <td class="value">${fmtMoney(ppnAmount)}</td>
-            </tr>` : ''}
+              <td class="value" style="font-size:11px;">Tidak dipungut</td>
+            </tr>`
+              : ''}`}
             <tr class="grand">
               <td colspan="6" class="label">GRAND TOTAL</td>
-              <td class="value">${fmtMoney(grandTotal)}</td>
+              <td class="value">${money(grandTotal)}</td>
             </tr>
           </tfoot>
         </table>
+
+        ${isIncludePpn
+          ? `<div class="ppn-calc-invoice">
+          <div class="ppn-calc-title">Perhitungan PPN (harga jual sudah termasuk PPN)</div>
+          <table>
+            <tbody>
+              <tr>
+                <td>Dasar Pengenaan Pajak (DPP)${ppnRate > 0
+                  ? ` = grand total / (1 + ${fmtQty(ppnRate)}%)`
+                  : ''}</td>
+                <td class="num">${money(dppPajak)}</td>
+              </tr>
+              <tr>
+                <td>PPN ${fmtQty(ppnRate)}% = ${fmtQty(ppnRate)}% &times; DPP</td>
+                <td class="num">${money(ppnAmount)}</td>
+              </tr>
+              <tr class="total">
+                <td>Grand Total (DPP + PPN)</td>
+                <td class="num">${money(Math.round((dppPajak + ppnAmount) * 100) / 100)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>`
+          : ''}
 
         <div class="payment-section">
           <div class="payment-block">
@@ -523,8 +730,9 @@
               Silakan transfer ke rekening berikut:
               ${bankHtml}
               <div style="margin-top:8px;padding:6px;background:#eff6ff;border-radius:4px;">
-                Nominal: <b style="color:#1e40af;">${fmtMoney(grandTotal)}</b><br>
+                Nominal: <b style="color:#1e40af;">${money(grandTotal)}</b><br>
                 Berita Transfer: <b>${esc(invoiceNo)}</b>
+                ${isUsd ? '<br><span style="font-size:11px;color:#6b7280;">Mohon transfer dalam USD ke rekening valas (USD) perusahaan.</span>' : ''}
               </div>
             </div>
           </div>
@@ -535,6 +743,8 @@
               ${doRef ? `dengan nomor <b>${esc(doRef.do_no)}</b>` : ''}.
               Pembayaran dianggap sah setelah dana diterima di rekening perusahaan
               dan bukti transfer dikonfirmasi.
+              ${invoiceNote ? `<div style="margin-top:8px;padding:6px;background:#eff6ff;border-radius:4px;white-space:pre-wrap;"><b>Catatan:</b> ${esc(invoiceNote)}</div>` : ''}
+              ${soNote ? `<div style="margin-top:6px;font-size:11px;color:#374151;white-space:pre-wrap;">Catatan SO: ${esc(soNote)}</div>` : ''}
             </div>
           </div>
         </div>
@@ -551,7 +761,7 @@
         </div>
 
         ${company.notes ? `<div class="footer-notes">${esc(company.notes)}</div>` : ''}
-        <div class="printed-at">Dicetak: ${new Date().toLocaleString('id-ID')}</div>
+        <div class="printed-at">Dicetak: ${fmtTglWaktu(new Date())}</div>
       `;
 
       document.title = `${invoiceNo} — ${company.name || 'Suyuga Accounting'}`;

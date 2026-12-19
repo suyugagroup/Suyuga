@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Master Data — Suyuga Accounting</title>
-  <link rel="stylesheet" href="./css/style.css">
+  <link rel="stylesheet" href="./css/style.css?v=11.161">
 </head>
-<body>
+<body class="freeze-head">
   <div class="container">
     <div class="topbar">
       <h1>Master Data</h1>
@@ -48,15 +48,23 @@
             </div>
           </div>
           <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Simpan Akun</button>
+            <button type="submit" class="btn btn-primary" id="accountSubmitBtn">Simpan Akun</button>
+            <button type="button" class="btn" id="accountCancelBtn" style="display:none;">Batal Edit</button>
           </div>
         </form>
       </div>
       <div class="card">
         <h3 style="margin-top:0;font-size:16px;">Daftar Akun</h3>
+        <!-- v11.130 — pencarian daftar akun -->
+        <div class="filter-row" style="margin-bottom:10px;">
+          <input type="text" id="search-accounts" class="input" autocomplete="off"
+                 placeholder="Cari kode / nama / tipe akun..."
+                 style="flex:1;min-width:200px;">
+          <span id="count-accounts" style="font-size:12px;color:#6b7280;white-space:nowrap;"></span>
+        </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Kode</th><th>Nama</th><th>Tipe</th><th>Normal</th></tr></thead>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Tipe</th><th>Normal</th><th>Aksi</th></tr></thead>
             <tbody id="tbody-accounts"></tbody>
           </table>
         </div>
@@ -66,63 +74,217 @@
     <section id="tab-partner" class="tab-panel" style="display:none;">
       <div class="card">
         <h3 style="margin-top:0;font-size:16px;">Tambah Partner</h3>
-        <form id="form-partner">
-          <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(140px,1fr));">
-            <div class="form-row"><label>Kode</label><input name="code" placeholder="C001"></div>
-            <div class="form-row"><label>Nama</label><input name="name" placeholder="Nama partner" required></div>
+        <form id="form-partner" class="partner-form">
+          <div class="grid">
+            <div class="form-row"><label>Kode <span style="font-weight:400;color:#6b7280;">(otomatis)</span></label><input name="code" style="width:6ch" placeholder="otomatis: C / V / T" title="Terisi otomatis mengikuti Tipe: Customer = C, Vendor/Both = V, Pihak Ketiga = T. Boleh diubah manual."></div>
+            <div class="form-row"><label>Nama</label><input name="name" style="width:23ch" placeholder="Nama partner" required></div>
+            <!-- v11.92.3 — nama cetak: dipakai di Invoice & DO. Kalau kosong,
+                 dokumen memakai kolom Nama di atas; dropdown tetap pakai Nama. -->
+            <div class="form-row"><label>Nama di dokumen <span style="font-weight:400;color:#6b7280;">(opsional)</span></label><input name="legal_name" style="width:33ch" maxlength="200" placeholder="Nama lengkap untuk Invoice/DO" title="Kosongkan kalau sama dengan Nama. Kalau diisi, nama ini yang tercetak di Invoice & Delivery Order; dropdown tetap memakai Nama."></div>
             <div class="form-row">
               <label>Tipe</label>
-              <select name="type" required>
+              <select name="type" style="width:10ch" required title="Tipe partner: Customer / Vendor / Customer & Vendor (both) / Pihak Ketiga. Pilihan panjang tampil terpotong karena kotaknya dibuat ringkas — buka daftar untuk melihat teks penuh.">
                 <option value="">— pilih —</option>
                 <option value="customer">Customer</option>
                 <option value="vendor">Vendor</option>
+                <option value="both">Customer &amp; Vendor (both)</option>
                 <option value="third_party">Pihak Ketiga</option>
               </select>
             </div>
-            <div class="form-row"><label>Telepon</label><input name="phone" placeholder="08xx"></div>
-            <div class="form-row"><label>Email</label><input name="email" type="email"></div>
+            <div class="form-row"><label>Telepon</label><input name="phone" style="width:23ch" placeholder="08xx"></div>
+            <div class="form-row"><label>Email</label><input name="email" style="width:23ch" type="email"></div>
+            <!-- v11.92 — alamat 3 baris + contact person, semuanya OPSIONAL.
+                 v11.92.4 — lebar Alamat ditambah 20 karakter (43ch). -->
+            <div class="form-row"><label>Contact person</label><input name="contact_person" style="width:23ch" placeholder="Opsional, mis. Bp. Andi" maxlength="100"></div>
+            <div class="form-row"><label>Alamat baris 1</label><input name="address" style="width:43ch" placeholder="Opsional, mis. Jl. ..."></div>
+            <div class="form-row"><label>Alamat baris 2</label><input name="address2" style="width:43ch" placeholder="Opsional, mis. kawasan/pergudangan"></div>
+            <div class="form-row"><label>Alamat baris 3</label><input name="address3" style="width:43ch" placeholder="Opsional, mis. Jakarta Utara"></div>
           </div>
-          <div class="form-actions"><button type="submit" class="btn btn-primary">Simpan Partner</button></div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="partnerSubmitBtn">Simpan Partner</button>
+            <button type="button" class="btn" id="partnerCancelBtn" style="display:none;">Batal Edit</button>
+          </div>
         </form>
       </div>
       <div class="card">
         <h3 style="margin-top:0;font-size:16px;">Daftar Partner</h3>
+        <p style="font-size:12px;color:#6b7280;margin:0 0 8px;">
+          Klik salah satu baris untuk membuka <b>kartu profil partner</b>
+          (kontak, alamat penagihan, dan lokasi pengiriman).</p>
+        <!-- v11.130 — pencarian daftar partner -->
+        <div class="filter-row" style="margin-bottom:10px;">
+          <input type="text" id="search-partners" class="input" autocomplete="off"
+                 placeholder="Cari kode / nama / tipe / telepon / email / alamat / CP..."
+                 style="flex:1;min-width:220px;">
+          <span id="count-partners" style="font-size:12px;color:#6b7280;white-space:nowrap;"></span>
+        </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Kode</th><th>Nama</th><th>Tipe</th><th>Telepon</th><th>Email</th></tr></thead>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Tipe</th><th>Telepon</th><th>Email</th><th>Alamat / Kontak</th><th>Aksi</th></tr></thead>
             <tbody id="tbody-partners"></tbody>
           </table>
         </div>
+      </div>
+      <!-- v11.93 — LOKASI PENGIRIMAN (satu partner, banyak alamat kirim).
+           Kartu ini tersembunyi sampai tombol "Lokasi" pada Daftar Partner
+           diklik. Alamat utama/penagihan tetap di form Partner di atas; di
+           sini hanya alamat KIRIM yang dipilih di Sales Order & cetakan DO. -->
+      <div class="card" id="card-ship-addr" style="display:none;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+          <h3 style="margin:0;font-size:16px;" id="shipAddrTitle">Lokasi Pengiriman</h3>
+          <button type="button" class="btn btn-sm" id="shipAddrCloseBtn">Tutup</button>
+        </div>
+        <p style="font-size:12px;color:#6b7280;margin:8px 0 10px;">
+          Satu pelanggan boleh punya beberapa lokasi pengiriman. Lokasi bertanda
+          <b>Utama</b> otomatis terpilih saat membuat Sales Order.
+        </p>
+        <div id="shipAddrMainAddress" style="font-size:12px;color:#374151;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;padding:8px 10px;margin-bottom:10px;"></div>
+        <!-- v11.130 — pencarian daftar lokasi pengiriman -->
+        <div class="filter-row" style="margin-bottom:10px;">
+          <input type="text" id="search-ship-addr" class="input" autocomplete="off"
+                 placeholder="Cari label / alamat / kontak / telepon / catatan..."
+                 style="flex:1;min-width:220px;">
+          <span id="count-ship-addr" style="font-size:12px;color:#6b7280;white-space:nowrap;"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Label</th><th>Alamat</th><th>Kontak</th><th>Telepon</th><th>Status</th><th>Aksi</th></tr></thead>
+            <tbody id="tbody-ship-addr"></tbody>
+          </table>
+        </div>
+        <form id="form-ship-addr" style="margin-top:12px;">
+          <input type="hidden" name="ship_id">
+          <div class="grid">
+            <div class="form-row"><label>Label lokasi</label><input name="label" style="width:30ch" maxlength="80" placeholder="mis. Lokasi 1 - Central Bitung" required></div>
+            <div class="form-row"><label>Kontak person</label><input name="contact_person" style="width:23ch" maxlength="100" placeholder="Opsional"></div>
+            <div class="form-row"><label>Telepon</label><input name="phone" style="width:20ch" placeholder="08xx"></div>
+            <div class="form-row"><label>Alamat baris 1</label><input name="addr1" style="width:43ch" placeholder="mis. Pergudangan Central Bitung Blok D No. 8"></div>
+            <div class="form-row"><label>Alamat baris 2</label><input name="addr2" style="width:43ch" placeholder="mis. Curug / Tangerang"></div>
+            <div class="form-row"><label>Alamat baris 3</label><input name="addr3" style="width:43ch" placeholder="Opsional"></div>
+            <div class="form-row"><label>Catatan</label><input name="note" style="width:43ch" maxlength="200" placeholder="Opsional, mis. nama gudang / jam bongkar"></div>
+            <div class="form-row">
+              <label>Status lokasi</label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#374151;font-weight:600;">
+                <input type="checkbox" name="is_default" style="width:auto;"> Lokasi utama (otomatis dipilih di SO)
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#374151;font-weight:600;margin-top:6px;">
+                <input type="checkbox" name="is_active" checked style="width:auto;"> Aktif (bisa dipilih di SO)
+              </label>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="shipAddrSubmitBtn">Tambah Lokasi</button>
+            <button type="button" class="btn" id="shipAddrCancelBtn" style="display:none;">Batal Edit</button>
+          </div>
+        </form>
       </div>
     </section>
 
     <section id="tab-item" class="tab-panel" style="display:none;">
       <div class="card">
-        <h3 style="margin-top:0;font-size:16px;">Tambah Item</h3>
+        <h3 style="margin-top:0;font-size:16px;" id="itemFormTitle">Tambah Item</h3>
+        <p style="font-size:12px;color:#6b7280;margin-top:0;">
+          Nama, nama dokumen beli, min stok, dan kemasan boleh diubah kapan saja
+          (riwayat SO/DO/jurnal tetap utuh karena memakai ID item).
+          <b>SKU tidak bisa diubah</b> karena dipakai sebagai referensi dokumen &amp; cetakan,
+          dan <b>satuan dasar terkunci</b> karena menentukan arti angka stok/HPP yang sudah tercatat.
+          Stok &amp; HPP tidak bisa diubah dari halaman ini (lewat transaksi inventory).
+        </p>
+        <div id="itemEditInfo" style="display:none;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;border-radius:6px;padding:8px 10px;font-size:12px;margin-bottom:10px;"></div>
         <form id="form-item">
           <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(140px,1fr));">
-            <div class="form-row"><label>SKU</label><input name="sku" placeholder="SKU-001" required></div>
-            <div class="form-row"><label>Nama</label><input name="name" placeholder="Nama barang" required></div>
+            <div class="form-row"><label>SKU <span style="font-weight:400;color:#6b7280;">(otomatis)</span></label><input name="sku" placeholder="otomatis, mis. SKU-001" required title="Terisi otomatis dengan nomor terkecil yang belum dipakai. Boleh diubah manual."><select id="itemSkuPick" title="Pilih nomor SKU berikutnya dari daftar (mulai dari nomor terkecil yang kosong)." style="margin-top:4px;font-size:12px;"><option value="">— pilih next number —</option></select></div>
+            <div class="form-row"><label>Nama</label><input name="name" placeholder="Nama barang" required maxlength="150"></div>
             <div class="form-row"><label>Satuan</label><input name="unit" placeholder="pcs" value="pcs"></div>
             <div class="form-row"><label>Min Stok</label><input name="min_stock" type="number" step="0.0001" value="0"></div>
           </div>
-          <div class="form-actions"><button type="submit" class="btn btn-primary">Simpan Item</button></div>
+
+          <!-- v11.134 — nama dokumen + kemasan (kolom yang sama dipakai juga
+               oleh form Tambah Item di Inventory; SO & Daftar Stok membacanya). -->
+          <div style="margin-top:14px;padding-top:12px;border-top:1px dashed #e5e7eb;">
+            <div style="font-size:12px;font-weight:600;color:#374151;margin-bottom:4px;">
+              Nama di Dokumen Beli (opsional)
+            </div>
+            <p style="font-size:12px;color:#6b7280;margin:0 0 8px;">
+              Nama alternatif yang dicetak pada dokumen pembelian (Purchase Order). Kosongkan bila
+              nama item sudah cukup. Untuk menjual dengan nama lain, buat item baru lalu produksi
+              lewat Blending.
+            </p>
+            <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(180px,1fr));">
+              <div class="form-row"><label>Nama di Dokumen Beli</label><input name="nama_beli" placeholder="opsional" maxlength="150"></div>
+            </div>
+          </div>
+
+          <div style="margin-top:14px;padding-top:12px;border-top:1px dashed #e5e7eb;">
+            <div style="font-size:12px;font-weight:600;color:#374151;margin-bottom:4px;">
+              Kemasan (opsional) — menautkan satuan dasar (kg/ltr) ke drum
+            </div>
+            <p style="font-size:12px;color:#6b7280;margin:0 0 8px;">
+              Isi kemasan dipakai untuk menampilkan stok dalam drum di Daftar Stok, kartu stok,
+              serta label pada SO/DO/invoice. Contoh: nama <b>Drum</b>, isi kg <b>200</b> →
+              stok 1.000 kg tampil sebagai 5 drum. Kosongkan bila item tidak dikemas.
+              Untuk item satuan <b>ltr</b> isi yang dipakai adalah kolom ltr, untuk <b>kg</b> kolom kg.
+              <b>Hanya untuk satuan kg/ltr</b> — item bersatuan lain (mis. <b>pcs</b>) ditampilkan
+              sesuai satuannya, tanpa konversi drum/kg; kemasan bernama untuk satuan tersebut
+              diatur lewat &quot;Opsi kemasan&quot; di kartu item.
+            </p>
+            <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(140px,1fr));">
+              <div class="form-row"><label>Nama Kemasan</label><input name="packaging_nama" placeholder="Drum" maxlength="40"></div>
+              <div class="form-row"><label>Isi Kemasan (kg)</label><input name="packaging_isi_kg" type="number" step="0.0001" min="0" placeholder="200"></div>
+              <div class="form-row"><label>Isi Kemasan (ltr)</label><input name="packaging_isi_ltr" type="number" step="0.0001" min="0" placeholder="200"></div>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="itemSubmitBtn">Simpan Item</button>
+            <button type="button" class="btn" id="itemCancelBtn" style="display:none;">Batal Edit</button>
+          </div>
         </form>
       </div>
       <div class="card">
         <h3 style="margin-top:0;font-size:16px;">Daftar Item</h3>
+        <p style="font-size:12px;color:#6b7280;margin:0 0 8px;">
+          Klik salah satu baris untuk membuka <b>kartu profil item</b> (data lengkap,
+          harga stok, katalog, dan opsi kemasan).</p>
+        <!-- v11.130 — pencarian daftar item -->
+        <div class="filter-row" style="margin-bottom:10px;">
+          <input type="text" id="search-items" class="input" autocomplete="off"
+                 placeholder="Cari SKU / nama / nama beli / satuan..."
+                 style="flex:1;min-width:200px;">
+          <span id="count-items" style="font-size:12px;color:#6b7280;white-space:nowrap;"></span>
+        </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>SKU</th><th>Nama</th><th>Satuan</th><th>Stok</th><th>Avg Cost</th></tr></thead>
+            <thead><tr><th>SKU</th><th>Nama</th><th>Satuan</th><th>Stok</th><th>Avg Cost</th><th>Aksi</th></tr></thead>
             <tbody id="tbody-items"></tbody>
           </table>
         </div>
       </div>
     </section>
-  </div>
+
+  </div><!-- /.container -->
+
+  <!-- ======================================================================
+       v11.132 — KARTU PROFIL (drawer kanan) untuk Item & Partner.
+       Dibuka dengan MENGKLIK BARIS pada Daftar Item / Daftar Partner.
+       Isinya: seluruh data master yang tersimpan + tombol Edit (admin) dan,
+       khusus item, sub-tabel "Opsi kemasan" (nama jual & isi berbeda dengan
+       sumber stok yang sama).
+       ====================================================================== -->
+  <div class="pf-backdrop" id="profileBackdrop"></div>
+  <aside class="pf-drawer" id="profileDrawer" aria-hidden="true" role="dialog" aria-labelledby="profileTitle">
+    <div class="pf-head">
+      <div>
+        <div class="pf-kicker" id="profileKicker">Profil</div>
+        <h3 class="pf-title" id="profileTitle">—</h3>
+        <div class="pf-subtitle" id="profileSubtitle"></div>
+      </div>
+      <button type="button" class="btn btn-sm" id="profileCloseBtn" title="Tutup kartu (Esc)">Tutup</button>
+    </div>
+    <div class="pf-body" id="profileBody"></div>
+  </aside>
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="./js/master.js"></script>
+  <script type="module" src="./js/master.js?v=11.170"></script>
 </body>
 </html>

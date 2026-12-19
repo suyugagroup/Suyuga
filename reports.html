@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Laporan — Suyuga Accounting</title>
-  <link rel="stylesheet" href="./css/style.css">
+  <link rel="stylesheet" href="./css/style.css?v=11.161">
 </head>
-<body>
+<body class="freeze-head">
   <div class="container">
     <div class="topbar">
       <h1>Laporan</h1>
@@ -33,6 +33,12 @@
           <button class="btn btn-secondary" id="resetFilter">Reset</button>
         </div>
         <div class="form-row" style="flex:0;">
+          <button class="btn btn-secondary" id="btnYtd">YTD</button>
+        </div>
+        <div class="form-row" style="flex:0;">
+          <button class="btn btn-secondary" id="btnMtd">MTD</button>
+        </div>
+        <div class="form-row" style="flex:0;">
           <button class="btn btn-secondary" id="exportCsv">Export CSV</button>
         </div>
         <div class="form-row" style="flex:0;">
@@ -50,6 +56,7 @@
       <button data-tab="sp">Penjualan per Sales</button>
       <button data-tab="lr">Laba Rugi</button>
       <button data-tab="nc">Neraca</button>
+      <button data-tab="bb">Buku Besar</button>
     </div>
 
     <!-- ===== TAB TRIAL BALANCE ===== -->
@@ -66,14 +73,23 @@
                 <th>Kode</th>
                 <th>Nama Akun</th>
                 <th>Tipe</th>
+                <th class="num">Saldo Awal</th>
                 <th class="num">Debit</th>
                 <th class="num">Kredit</th>
-                <th class="num">Saldo</th>
+                <th class="num">Saldo Akhir</th>
               </tr>
             </thead>
             <tbody id="tbody-tb"></tbody>
             <tfoot id="tfoot-tb"></tfoot>
           </table>
+        </div>
+        <!-- v11.115: penjelasan definisi supaya tidak lagi rancu dengan Buku Besar -->
+        <div style="margin-top:10px;font-size:12px;color:#6b7280;line-height:1.5;">
+          <b>Saldo Awal</b> = saldo akun dari seluruh jurnal sebelum tanggal awal periode.
+          <b>Debit</b>/<b>Kredit</b> = mutasi periode terpilih.
+          <b>Saldo Akhir</b> = Saldo Awal + Debit − Kredit (angka ini sama dengan
+          <i>Saldo Akhir</i> di Buku Besar). Baris <b>TOTAL (D−K)</b> memakai basis
+          Debit − Kredit sehingga bernilai 0 bila buku seimbang.
         </div>
       </div>
     </section>
@@ -177,6 +193,12 @@
           <h3>Penjualan per Sales</h3>
           <span id="spPeriod" style="font-size:13px;color:#6b7280;"></span>
         </div>
+        <!-- v11.124 — SO valas (USD) tampil sebagai rupiah setara (kurs transaksi) -->
+        <div style="font-size:12px;color:#6b7280;margin:-4px 0 8px;">
+          Nilai dalam rupiah. SO valas (USD) dihitung setara rupiah memakai kurs transaksi saat SO dibuat.
+          <b>Revisi</b> = SO yang ditolak approver dan sudah kembali ke draft untuk diperbaiki
+          (tidak menambah kolom Draft).
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -187,7 +209,7 @@
                 <th class="num">Pending</th>
                 <th class="num">Approved</th>
                 <th class="num">Posted</th>
-                <th class="num">Rejected</th>
+                <th class="num" title="SO yang ditolak approver dan sudah kembali ke draft untuk diperbaiki">Revisi</th>
                 <th class="num">Cancelled</th>
                 <th class="num">Total Posted</th>
                 <th class="num">Total All</th>
@@ -230,10 +252,40 @@
         <div id="ncStatus" style="margin-top:12px;font-size:14px;"></div>
       </div>
     </section>
+
+    <!-- ===== TAB BUKU BESAR ===== -->
+    <section id="tab-bb" class="tab-panel" style="display:none;">
+      <div class="card">
+        <div class="report-header">
+          <h3>Buku Besar</h3>
+          <span id="bbPeriod" style="font-size:13px;color:#6b7280;"></span>
+        </div>
+        <div class="filter-row" style="margin-bottom:12px;">
+          <div class="form-row" style="flex:2;min-width:260px;">
+            <label>Akun</label>
+            <select id="bbAccount">
+              <option value="">— pilih akun —</option>
+            </select>
+          </div>
+          <div class="form-row" style="flex:0;">
+            <button class="btn btn-primary" id="bbLoad">Tampilkan</button>
+          </div>
+        </div>
+        <div id="bbSummary" style="display:none;margin-bottom:12px;"></div>
+        <div class="table-wrap ledger-scroll">
+          <table class="tbl-ledger">
+            <thead id="thead-bb"></thead>
+            <tbody id="tbody-bb"></tbody>
+            <tfoot id="tfoot-bb"></tfoot>
+          </table>
+        </div>
+        <div id="bbNote" style="margin-top:10px;font-size:12px;color:#6b7280;line-height:1.5;"></div>
+      </div>
+    </section>
   </div>
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="./js/reports-page.js"></script>
+  <script type="module" src="./js/reports-page.js?v=11.175"></script>
 </body>
 </html>
