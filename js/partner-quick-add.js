@@ -26,7 +26,7 @@
 //          untuk cetak Invoice & DO; kosong = pakai kolom name.
 //          SQL/SQL-v11.92.3-partner-legal-name.sql
 
-import { createPartner } from './partners.js?v=11.80.1';
+import { createPartner } from './partners.js?v=11.177.0';
 
 export const QUICK_ADD_ROLES = ['admin', 'superadmin', 'finance', 'supervisor'];
 

@@ -151,7 +151,7 @@ function renderAuditRow(r) {
     <tr>
       <td style="white-space:nowrap;font-size:12px;">${esc(ts)}</td>
       <td style="font-size:13px;">${esc(userName)}</td>
-      <td><code style="font-size:12px;background:#eef2ff;padding:2px 6px;border-radius:4px;">${esc(r.action)}</code></td>
+      <td><code style="font-size:12px;background:#fff1ec;padding:2px 6px;border-radius:4px;">${esc(r.action)}</code></td>
       <td style="font-size:13px;">${esc(r.entity)}</td>
       <td class="num">${esc(entityId)}</td>
       <td style="font-size:12px;">

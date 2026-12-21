@@ -20,7 +20,7 @@ import { fmtTgl, fmtTglWaktu } from './date-format.js?v=11.175';
 
 // Penanda build — dipakai untuk memastikan browser sudah memuat versi terbaru
 // (naikkan angka ini + query string di inventory.html setiap kali file diubah).
-const BUILD = 'v11.175';
+const BUILD = 'v11.176';
 document.body.dataset.build = BUILD;
 console.log('[inventory-page] build', BUILD);
 
@@ -106,7 +106,8 @@ const stockEditState = { mode: null, movement: null, adj: null, item: null };
 const invFilter = {
   search: '',
   onlyReserved: false,
-  onlyLowStock: false
+  onlyLowStock: false,
+  hideEmpty: false            // v11.176 — centang "Sembunyikan stok kosong"
 };
 function renderJournalBadge(r) {
   if (!r.needs_journal) {
@@ -352,6 +353,7 @@ function bindInventoryFilters() {
   const inpSearch = document.getElementById('invSearch');
   const chkReserved = document.getElementById('invOnlyReserved');
   const chkLow = document.getElementById('invOnlyLowStock');
+  const chkHide = document.getElementById('invHideEmpty');   // v11.176
 
   if (inpSearch) {
     let t = null;
@@ -372,6 +374,14 @@ function bindInventoryFilters() {
   if (chkLow) {
     chkLow.addEventListener('change', () => {
       invFilter.onlyLowStock = chkLow.checked;
+      renderInventoryTable();
+    });
+  }
+  // v11.176 — centang "Sembunyikan stok kosong" (filter di sisi klien, sama
+  // seperti low stock; data RPC sudah memuat semua item aktif).
+  if (chkHide) {
+    chkHide.addEventListener('change', () => {
+      invFilter.hideEmpty = chkHide.checked;
       renderInventoryTable();
     });
   }
@@ -437,6 +447,9 @@ function renderInventoryTable() {
 
   let rows = inventoryRows;
   if (invFilter.onlyLowStock) rows = rows.filter(r => r.is_low_stock);
+  // v11.176 — centang "Sembunyikan stok kosong": buang baris stok 0.
+  // Stok negatif (anomali) tetap ditampilkan.
+  if (invFilter.hideEmpty) rows = rows.filter(r => Number(r.stock_qty) !== 0);
 
   if (!rows.length) {
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#9ca3af;">Tidak ada item cocok</td></tr>';
@@ -893,7 +906,7 @@ function renderItemCard() {
                       : m.type;
       const typeColor = m.type === 'in' ? '#059669'
                       : m.type === 'out' ? '#b91c1c'
-                      : (m.signed < 0 ? '#b91c1c' : '#0891b2');
+                      : (m.signed < 0 ? '#b91c1c' : '#e8481c');
       const jNo = m.ref_journal_id ? (cardState.journalMap[m.ref_journal_id] || '—') : '—';
       const altSaldo = cardAltQtyWithUnit(m.saldo_after);
       return `
@@ -2558,7 +2571,7 @@ function renderOpnameActions(h, ji = null) {
     btns.push(`<button type="button" class="btn btn-secondary" id="opnamePrintBtn">🖨️ Cetak Form</button>`);
     if (perms.opnameCreate) {
       btns.push(`<button type="button" class="btn btn-primary" id="opnameSaveDraftBtn">Simpan Draft</button>`);
-      btns.push(`<button type="button" class="btn btn-primary" id="opnameSubmitBtn" style="background:#0891b2;">Submit</button>`);
+      btns.push(`<button type="button" class="btn btn-primary" id="opnameSubmitBtn" style="background:#e8481c;">Submit</button>`);
       btns.push(`<button type="button" class="btn btn-danger" id="opnameCancelBtn">Cancel</button>`);
     }
   }

@@ -970,7 +970,7 @@ async function renderJournals() {
       const badge = isReversed
         ? `<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:4px;font-size:11px;margin-left:6px;">REVERSED</span>`
         : (isReversal
-          ? `<span style="background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:4px;font-size:11px;margin-left:6px;">REVERSAL</span>`
+          ? `<span style="background:#ffdccf;color:#a32e0d;padding:2px 8px;border-radius:4px;font-size:11px;margin-left:6px;">REVERSAL</span>`
           : '');
       const payPageOk = payLink === 'hutang' ? canHutangPage
                      : payLink === 'piutang' ? canPiutangPage
@@ -978,7 +978,7 @@ async function renderJournals() {
       const payBadge = payLink === 'hutang'
         ? `<span style="background:#ede9fe;color:#5b21b6;padding:2px 8px;border-radius:4px;font-size:11px;margin-left:6px;">BAYAR HUTANG</span>`
         : (payLink === 'piutang'
-          ? `<span style="background:#cffafe;color:#155e75;padding:2px 8px;border-radius:4px;font-size:11px;margin-left:6px;">BAYAR PIUTANG</span>`
+          ? `<span style="background:#ffe3d6;color:#a32e0d;padding:2px 8px;border-radius:4px;font-size:11px;margin-left:6px;">BAYAR PIUTANG</span>`
           : '');
       const payNote = payLink
         ? `<div style="margin-top:4px;font-size:12px;color:#92400e;">Jurnal pembayaran ${payLink === 'hutang' ? 'hutang' : 'piutang'} — ` +
@@ -998,7 +998,7 @@ async function renderJournals() {
 
       // v11.114 — keterangan khusus superadmin
       const saNote = state.isSuperadmin && (isReversal || isReversed)
-        ? `<div style="margin-top:4px;font-size:12px;color:#1e40af;">Mode superadmin: jurnal ${isReversal
+        ? `<div style="margin-top:4px;font-size:12px;color:#a32e0d;">Mode superadmin: jurnal ${isReversal
               ? 'REVERSAL bisa diedit tanggalnya'
               : 'sudah di-reversal bisa diedit'}; tombol <b>Hapus</b> menghapus ${isReversal
               ? 'hanya jurnal reversal ini (jurnal asli kembali aktif)'

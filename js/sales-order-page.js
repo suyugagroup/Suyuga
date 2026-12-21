@@ -4,7 +4,7 @@ import { renderNav, requirePageAccess } from './access.js';
 import { hasPermission } from './permissions.js';
 // v11.93.1 — data layer partner juga dipakai untuk daftar LOKASI PENGIRIMAN
 // (partner_ship_addresses); versi impor disamakan dengan js/master.js.
-import { listPartners, listShipAddresses } from './partners.js?v=11.93.1';
+import { listPartners, listShipAddresses } from './partners.js?v=11.177.0';
 import { listItems } from './items.js';
 // v11.88 — panel "Kelola Pelanggan & Relasi Sales" sudah pindah ke
 // Pengaturan → tab "Sales ↔ Pelanggan"; di halaman ini hanya dipakai untuk
@@ -21,7 +21,7 @@ import {
 import { supabase } from './supabase-client.js';
 // v11.90 — form mini "Tambah Pelanggan Baru" (supervisor & admin/superadmin;
 // role sales TIDAK melihatnya karena belum diizinkan menambah partner).
-import { mountQuickAddPartner } from './partner-quick-add.js?v=11.92.3';
+import { mountQuickAddPartner } from './partner-quick-add.js?v=11.177';
 // v11.169 — format tanggal tampilan: dd-mmm-yyyy (js/date-format.js)
 import { fmtTglMmm } from './date-format.js?v=11.175';
 
@@ -175,7 +175,7 @@ function nonPpnBadge(so) {
 // v11.137 — badge daftar SO untuk harga include PPN (harga sudah termasuk PPN).
 function includePpnBadge(so) {
   if (!so || !so.ppn_included) return '';
-  return ' <span class="so-badge" style="background:#dbeafe;color:#1e40af;'
+  return ' <span class="so-badge" style="background:#ffdccf;color:#a32e0d;'
     + 'padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;'
     + 'display:inline-block;margin-left:2px;" '
     + 'title="Harga jual sudah termasuk PPN">INCL. PPN</span>';
@@ -1483,7 +1483,7 @@ async function renderSOList() {
       const colors = {
         draft:            '#e5e7eb|#374151',
         pending_approval: '#fef3c7|#92400e',
-        approved:         '#dbeafe|#1e40af',
+        approved:         '#ffdccf|#a32e0d',
         rejected:         '#fee2e2|#991b1b',
         cancelled:        '#f3f4f6|#6b7280',
         delivered:        '#d1fae5|#065f46',

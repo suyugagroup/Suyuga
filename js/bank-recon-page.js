@@ -61,7 +61,7 @@ function dayDiff(a, b) {
 function matchBadge(s) {
   const map = {
     unmatched: { bg: '#fee2e2', color: '#991b1b', label: 'Belum cocok' },
-    auto:      { bg: '#dbeafe', color: '#1e40af', label: 'Otomatis' },
+    auto:      { bg: '#ffdccf', color: '#a32e0d', label: 'Otomatis' },
     manual:    { bg: '#d1fae5', color: '#065f46', label: 'Manual' },
     ignored:   { bg: '#e5e7eb', color: '#4b5563', label: 'Diabaikan' }
   };
@@ -71,7 +71,7 @@ function matchBadge(s) {
 function importBadge(s) {
   const map = {
     imported:   { bg: '#fef3c7', color: '#92400e', label: 'Imported' },
-    verified:   { bg: '#dbeafe', color: '#1e40af', label: 'Verified' },
+    verified:   { bg: '#ffdccf', color: '#a32e0d', label: 'Verified' },
     reconciled: { bg: '#d1fae5', color: '#065f46', label: 'Reconciled' }
   };
   const m = map[s] || { bg: '#f3f4f6', color: '#6b7280', label: s || '—' };
@@ -156,7 +156,7 @@ function renderImports() {
     const cur = normCurrency(r.currency_code);
     const curTag = cur === 'IDR'
       ? ''
-      : ` <span style="font-size:11px;color:#1e40af;background:#dbeafe;border-radius:999px;padding:1px 6px;">${esc(cur)}</span>`;
+      : ` <span style="font-size:11px;color:#a32e0d;background:#ffdccf;border-radius:999px;padding:1px 6px;">${esc(cur)}</span>`;
     const actions = [
       `<button type="button" class="btn btn-secondary" data-act="view" data-id="${r.import_id}" style="padding:3px 8px;font-size:11px;">Baris</button>`
     ];

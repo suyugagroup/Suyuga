@@ -131,7 +131,7 @@ const STATUS_LABEL = {
 const STATUS_STYLE = {
   draft:            { bg: '#e5e7eb', color: '#374151' },
   pending_approval: { bg: '#fef3c7', color: '#92400e' },
-  approved:         { bg: '#dbeafe', color: '#1e40af' },
+  approved:         { bg: '#ffdccf', color: '#a32e0d' },
   partial_received: { bg: '#ede9fe', color: '#5b21b6' },
   received:         { bg: '#d1fae5', color: '#065f46' },
   rejected:         { bg: '#fee2e2', color: '#991b1b' },
@@ -154,7 +154,7 @@ function includePpnBadge(flag) {
   if (!flag) return '';
   return ' <span style="font-family:system-ui,sans-serif;display:inline-block;'
     + 'padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;'
-    + 'background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;'
+    + 'background:#fff1ec;color:#a32e0d;border:1px solid #ffc4ae;'
     + 'white-space:nowrap;vertical-align:middle;" '
     + 'title="Harga sudah termasuk PPN — harga satuan = nilai dibayar, '
     + 'PPN ada di dalam harga">INCL. PPN</span>';

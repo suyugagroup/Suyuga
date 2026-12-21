@@ -6,8 +6,9 @@ import { listAccounts, createAccount, updateAccount } from './accounts.js';
 import {
   listPartners, createPartner, updatePartner, suggestPartnerCode, isPartnerCodeUsed,
   listShipAddresses, createShipAddress, updateShipAddress,
-  setShipAddressActive, deleteShipAddress
-} from './partners.js?v=11.93.1';
+  setShipAddressActive, deleteShipAddress,
+  getPartnerUsage, deletePartner
+} from './partners.js?v=11.177.0';
 import { listItems, createItem, updateItemDetail,
          suggestItemSku, suggestItemSkuOptions, isItemSkuUsed,
          listItemPackagings, saveItemPackaging, setItemPackagingActive,
@@ -17,10 +18,10 @@ import { hasPermission } from './permissions.js';
 
 // Penanda build untuk mendeteksi cache browser basi setelah deploy.
 // Kalau di console masih muncul versi lama, halaman masih dari cache.
-document.body.dataset.build = '11.170';
-console.log('[master] build v11.166.1 — v11.166: field "Nama di Dokumen Jual" dihapus; '
-  + 'tampilan "Jual:" & "Nama jual lama" dihapus; pencarian pakai SKU/nama/nama beli/kemasan; '
-  + 'edit item = nama, nama dokumen beli, min stok, kemasan.');
+document.body.dataset.build = '11.177';
+console.log('[master] build v11.177 — v11.177: superadmin bisa MEMERIKSA pemakaian partner '
+  + 'dan MENGHAPUS partner yang belum dipakai (RPC partner_usage / delete_partner, '
+  + 'suyuga-16); tombol "Hapus" ada di Daftar Partner & kartu profil partner.');
 
 function toast(msg, isError = false) {
   const el = document.getElementById('toast');
@@ -107,6 +108,11 @@ const state = {
 
 const canEdit = () =>
   state.role === 'admin' || state.role === 'superadmin';
+
+// v11.177 — hapus partner hanya untuk superadmin (dijaga juga oleh RPC
+// partner_usage / delete_partner: is_superadmin() di database).
+const isSuperadmin = () =>
+  state.role === 'superadmin';
 
 (async () => {
   const user = await requireAuth();
@@ -460,7 +466,11 @@ function paintPartners() {
           ${canEdit()
             ? `<button class="btn btn-sm btn-edit-partner" data-id="${p.id}">Edit</button>
                <button class="btn btn-sm btn-ship-partner" data-id="${p.id}" title="Atur lokasi pengiriman (alamat kirim) partner ini">Lokasi</button>`
-            : `<span style="color:#9ca3af;">—</span>`}
+            : ''}
+          ${isSuperadmin()
+            ? `<button class="btn btn-sm btn-danger btn-del-partner" data-id="${p.id}" title="Hapus partner (superadmin) — hanya bisa bila partner belum dipakai di dokumen/tautan mana pun">Hapus</button>`
+            : ''}
+          ${!canEdit() && !isSuperadmin() ? `<span style="color:#9ca3af;">—</span>` : ''}
         </td>
       </tr>
     `).join('') || `<tr><td colspan="7" style="text-align:center;color:#9ca3af;">${
@@ -468,6 +478,10 @@ function paintPartners() {
 
   tb.querySelectorAll('.btn-edit-partner').forEach(btn => {
     btn.addEventListener('click', () => startEditPartner(Number(btn.dataset.id)));
+  });
+  // v11.177 — tombol Hapus partner (hanya superadmin; lihat onDeletePartner).
+  tb.querySelectorAll('.btn-del-partner').forEach(btn => {
+    btn.addEventListener('click', () => onDeletePartner(Number(btn.dataset.id), btn));
   });
   // v11.93 — buka kartu "Lokasi Pengiriman" untuk partner ini.
   tb.querySelectorAll('.btn-ship-partner').forEach(btn => {
@@ -611,7 +625,7 @@ async function onSubmitPartner(e) {
 // hapus = superadmin. Karena itu pengelolaan hanya dibuka untuk admin+.
 function shipAddrBadge(a) {
   const utama = a.is_default
-    ? '<span style="background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:4px;font-weight:600;font-size:12px;">Utama</span>'
+    ? '<span style="background:#ffdccf;color:#a32e0d;padding:2px 6px;border-radius:4px;font-weight:600;font-size:12px;">Utama</span>'
     : '';
   const aktif = a.is_active
     ? '<span style="background:#d1fae5;color:#065f46;padding:2px 6px;border-radius:4px;font-weight:600;font-size:12px;">Aktif</span>'
@@ -1609,7 +1623,7 @@ async function openPartnerCard(partnerId) {
     });
   }
 
-  await fillCardShipAddresses(p);
+  await Promise.all([fillCardShipAddresses(p), fillCardPartnerUsage(p)]);
 }
 
 function partnerCardHtml(p) {
@@ -1665,6 +1679,11 @@ function partnerCardHtml(p) {
       <h4>Lokasi pengiriman</h4>
       <div id="pfShipInfo" class="pf-empty">Memuat lokasi…</div>
     </section>
+
+    <section class="pf-section">
+      <h4>Pemakaian partner</h4>
+      <div id="pfPartnerInfo" class="pf-empty">Memuat pemakaian…</div>
+    </section>
   `;
 }
 
@@ -1697,5 +1716,114 @@ async function fillCardShipAddresses(p) {
     if (!document.getElementById('pfShipInfo')) return;
     box.className = 'pf-empty';
     box.textContent = 'Gagal memuat lokasi pengiriman: ' + (err.message || err);
+  }
+}
+
+
+// ------------------------------------------------------------
+// v11.177 — PEMAKAIAN & HAPUS PARTNER (khusus superadmin)
+// ------------------------------------------------------------
+// Sama polanya dengan "Dipakai di" pada kartu item (fillCardUsageInfo):
+// RPC partner_usage menyebut tabel yang masih merujuk partner + jumlah
+// barisnya. Tombol "Hapus partner" hanya ditawarkan bila daftar itu KOSONG;
+// penghapusan tetap dijaga lagi di database (RPC delete_partner).
+async function fillCardPartnerUsage(p) {
+  const box = document.getElementById('pfPartnerInfo');
+  if (!box) return;
+
+  if (!isSuperadmin()) {
+    box.className = 'pf-empty';
+    box.textContent = 'Rincian pemakaian & hapus partner hanya untuk superadmin.';
+    return;
+  }
+
+  try {
+    const rows = await getPartnerUsage(p.id);
+    if (!document.getElementById('pfPartnerInfo')) return;
+    box.className = '';
+    if (!rows || rows.length === 0) {
+      box.innerHTML = `
+        <p class="pf-empty">Belum dipakai di dokumen maupun tautan mana pun —
+        partner ini masih bisa dihapus (mis. salah input / duplikat).</p>
+        <div class="pf-actions" style="margin-top:8px;">
+          <button type="button" class="btn btn-sm btn-danger" id="pfDeletePartnerBtn" data-id="${p.id}"
+                  title="Hapus permanen partner ini (hanya bila belum dipakai)">Hapus partner</button>
+        </div>
+        <p class="pf-note">Baris partner yang dihapus diarsipkan di partner_delete_log
+        beserta catatan audit, jadi masih bisa ditelusuri.</p>`;
+    } else {
+      box.innerHTML = `
+        <table class="pf-table">
+          <thead><tr><th>Tabel</th><th>Kolom</th><th>Jumlah baris</th></tr></thead>
+          <tbody>
+            ${rows.map(r => `<tr>
+              <td>${esc(r.tabel)}</td>
+              <td>${esc(r.kolom)}</td>
+              <td>${Number(r.jumlah || 0).toLocaleString('id-ID')}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+        <p class="pf-note">Partner yang sudah dipakai tidak bisa dihapus. Kalau ini
+        duplikat, nonaktifkan atau minta penggabungan (merge) lewat skrip khusus.</p>`;
+    }
+
+    const btn = document.getElementById('pfDeletePartnerBtn');
+    if (btn) {
+      btn.addEventListener('click', () => onDeletePartner(Number(p.id), btn));
+    }
+  } catch (err) {
+    if (!document.getElementById('pfPartnerInfo')) return;
+    box.className = 'pf-empty';
+    box.textContent = 'Pemakaian partner tidak bisa dimuat: ' + (err.message || err);
+  }
+}
+
+// v11.177 — HAPUS PARTNER (superadmin, hanya partner yang belum dipakai).
+// Alur dua lapis sama dengan hapus item (js/inventory-page.js onDeleteItem):
+//   1. partner_usage -> tampilkan tabel yang masih merujuk partner.
+//   2. Ada rujukan   -> TOLAK, sebutkan tabel + jumlah baris.
+//   3. Nol rujukan   -> konfirmasi -> delete_partner (arsip + audit di DB).
+async function onDeletePartner(partnerId, btn) {
+  if (!isSuperadmin()) { toast('Hapus partner hanya untuk superadmin', true); return; }
+
+  const p = state.partners.find(x => Number(x.id) === Number(partnerId));
+  const label = p ? `${p.code || '—'} — ${p.name}` : `id ${partnerId}`;
+  const teksAsli = btn ? btn.textContent : 'Hapus';
+  if (btn) { btn.disabled = true; btn.textContent = '...'; }
+
+  try {
+    let usage = [];
+    try {
+      usage = await getPartnerUsage(partnerId);
+    } catch (err) {
+      toast('Gagal cek pemakaian partner: ' + (err.message || err), true);
+      return;
+    }
+
+    if (usage && usage.length > 0) {
+      const rincian = usage
+        .map(u => `${u.tabel} (${Number(u.jumlah || 0).toLocaleString('id-ID')} baris)`)
+        .join(', ');
+      toast(`Tidak bisa dihapus — partner masih dipakai: ${rincian}`, true);
+      return;
+    }
+
+    const ok = confirm(
+      `Hapus partner ${label}?\n\n` +
+      `Partner ini belum dipakai di dokumen maupun tautan mana pun ` +
+      `(SO, invoice, jurnal, lokasi pengiriman, relasi sales).\n` +
+      `Tindakan ini permanen — salinan baris disimpan di arsip + audit_logs.`
+    );
+    if (!ok) return;
+
+    const res = await deletePartner(partnerId);
+    if (Number(state.editingPartnerId) === Number(partnerId)) cancelEditPartner();
+    if (Number(state.profilePartnerId) === Number(partnerId)) closeProfile();
+    toast(`✓ Partner ${res?.code || label} dihapus`);
+    await renderPartners();
+  } catch (err) {
+    toast('Gagal hapus partner: ' + (err.message || err), true);
+  } finally {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = teksAsli; }
   }
 }

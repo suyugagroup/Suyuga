@@ -246,3 +246,57 @@ export async function deleteShipAddress(id) {
     .eq('id', Number(id));
   if (error) throw error;
 }
+
+// ============================================================
+// v11.177 — HAPUS PARTNER DUPLIKAT (khusus superadmin)
+// ============================================================
+// Pola sama dengan hapus item (js/items.js v11.57):
+//   1. partner_usage(id)  -> tabel yang MASIH merujuk partner + jumlah baris.
+//   2. delete_partner(id) -> hapus HANYA bila belum dirujuk apa pun; DB
+//      menyimpan arsip (partner_delete_log) + audit 'partner.delete'.
+//
+// Kenapa lewat RPC, bukan .delete() langsung:
+//   * Policy `partners_delete_superadmin` (suyuga-00-skema.sql) hanya menjaga
+//     ROLE. `.delete()` akan gagal dengan error FK mentah bila partner dipakai
+//     (historical_invoices ON DELETE RESTRICT), atau DIAM-DIAM menghapus
+//     baris anak CASCADE (partner_ship_addresses / sales_partners) tanpa jejak.
+//   * delete_partner memeriksa SELURUH foreign key ke partners(id) lewat
+//     pg_constraint, menolak dengan daftar "tabel (n baris)", lalu mengarsip.
+//
+// Menggabungkan dua partner yang sudah terpakai transaksi (memindahkan
+// partner_id) TIDAK dilakukan dari UI: itu mengubah dokumen/jurnal. Pola
+// yang dipakai: skrip sekali pakai dengan backup + log + rollback.
+function mapPartnerError(error, fallback = 'Gagal menghapus partner') {
+  const msg = String(error?.message || '');
+  if (error?.code === 'PGRST202' || /could not find the function|does not exist/i.test(msg)) {
+    return new Error('RPC hapus partner belum ada di database. Jalankan SQL/suyuga-16-partner-hapus-superadmin.sql dulu.');
+  }
+  if (error?.code === '42501' || error?.code === 'PGRST301' || /permission denied|Ditolak:/i.test(msg)) {
+    return new Error('Ditolak database: hapus partner hanya untuk role superadmin.');
+  }
+  if (error?.code === 'P0001' || /tidak bisa dihapus|tidak ditemukan|wajib diisi/i.test(msg)) {
+    return new Error(msg);
+  }
+  return error instanceof Error ? error : new Error(msg || fallback);
+}
+
+// Daftar tabel yang masih merujuk partner (read-only). Dipakai UI untuk
+// memberi pesan jelas sebelum menghapus.
+export async function getPartnerUsage(id) {
+  const { data, error } = await supabase.rpc('partner_usage', {
+    p_partner_id: Number(id)
+  });
+  if (error) throw mapPartnerError(error, 'Gagal memeriksa pemakaian partner');
+  return data || [];
+}
+
+// Hapus partner yang BELUM DIPAKAI (superadmin). `alasan` opsional, ikut
+// tersimpan di arsip partner_delete_log + audit_logs.
+export async function deletePartner(id, alasan = null) {
+  const { data, error } = await supabase.rpc('delete_partner', {
+    p_partner_id: Number(id),
+    p_alasan: alasan && String(alasan).trim() ? String(alasan).trim() : null
+  });
+  if (error) throw mapPartnerError(error);
+  return data;
+}

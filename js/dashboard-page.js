@@ -203,7 +203,7 @@ async function renderSalesDashboard(container) {
       <div style="font-size:12px;color:#666;margin-bottom:6px;">SO Approved</div>
       <div style="font-size:22px;font-weight:600;color:#059669;">${count('approved')}</div>
       <div style="font-size:12px;color:#666;margin-top:4px;">${fmt(sum('approved'))}</div>
-      ${hasUsd ? '<div style="font-size:11px;color:#1e40af;margin-top:2px;">termasuk SO valas (nilai rupiah setara)</div>' : ''}
+      ${hasUsd ? '<div style="font-size:11px;color:#a32e0d;margin-top:2px;">termasuk SO valas (nilai rupiah setara)</div>' : ''}
     </div>
     <div class="card">
       <div style="font-size:12px;color:#666;margin-bottom:6px;">SO Perlu Revisi (ditolak)</div>
@@ -289,9 +289,9 @@ async function renderPiutangCard() {
   const overdueColor = overdue > 0 ? '#b91c1c' : '#059669';
 
   return `
-    <div class="card" style="border-left:4px solid #0891b2;">
+    <div class="card" style="border-left:4px solid #e8481c;">
       <div style="font-size:12px;color:#666;margin-bottom:6px;">Piutang Dagang</div>
-      <div style="font-size:22px;font-weight:700;color:#0891b2;">${fmtShort(saldo)}</div>
+      <div style="font-size:22px;font-weight:700;color:#e8481c;">${fmtShort(saldo)}</div>
       <div style="font-size:11px;color:#6b7280;margin-top:6px;line-height:1.5;">
         ${countOpen} invoice terbuka · ${countPaid} lunas<br>
         Overdue: <strong style="color:${overdueColor};">${fmtShort(overdue)}</strong>
@@ -431,7 +431,7 @@ function plafonAlertHtml(items) {
 // ============================================================
 async function renderBankCard() {
   const bukaKartu = isi => `
-    <div class="card" style="border-left:4px solid #0891b2;grid-column:1/-1;">
+    <div class="card" style="border-left:4px solid #e8481c;grid-column:1/-1;">
       <div style="font-size:12px;color:#666;margin-bottom:6px;">Saldo Bank</div>
       ${isi}
     </div>`;
@@ -503,7 +503,7 @@ async function renderBankCard() {
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
       <div>
         <div style="font-size:11px;color:#6b7280;">Saldo bank (aset)</div>
-        <div style="font-size:26px;font-weight:700;color:${totalAset < 0 ? '#b91c1c' : '#0891b2'};">${fmtShort(totalAset)}</div>
+        <div style="font-size:26px;font-weight:700;color:${totalAset < 0 ? '#b91c1c' : '#e8481c'};">${fmtShort(totalAset)}</div>
       </div>
       <div style="font-size:11px;color:#6b7280;text-align:right;line-height:1.6;">
         ${items.length} rekening · saldo buku besar (Rp)<br>
@@ -529,7 +529,7 @@ async function renderBankCard() {
             <td colspan="${adaValas ? 4 : 3}" style="font-weight:600;">
               Saldo bersih${hutangRk > 0 ? ' (aset − hutang plafon RK)' : ''}
             </td>
-            <td style="text-align:right;font-weight:700;color:${totalNet < 0 ? '#b91c1c' : '#0891b2'};">${fmt(totalNet)}</td>
+            <td style="text-align:right;font-weight:700;color:${totalNet < 0 ? '#b91c1c' : '#e8481c'};">${fmt(totalNet)}</td>
           </tr>
         </tfoot>
       </table>

@@ -83,7 +83,7 @@ function statusPill(status) {
   if (/(draft|belum-dijurnal|tanpa jurnal)/.test(low)) return pill(s, '#e5e7eb', '#374151');
   if (/(submitted|pending|partial|sebagian|approved)/.test(low)) return pill(s, '#fef3c7', '#92400e');
   if (/(reject|cancel|void|dihapus|batal)/.test(low)) return pill(s, '#fee2e2', '#991b1b');
-  if (/(reversal|direversal)/.test(low)) return pill(s, '#e0e7ff', '#3730a3');
+  if (/(reversal|direversal)/.test(low)) return pill(s, '#ffdccf', '#7c2208');
   return pill(s, '#e5e7eb', '#374151');
 }
 function bisaBadge(bisa) {
@@ -170,7 +170,7 @@ function linkHalaman(h, kecil) {
   const pad = kecil ? '3px 8px' : '6px 12px';
   const fs = kecil ? '11px' : '12px';
   return `<a href="./${esc(file)}" target="_blank" rel="noopener" ` +
-    `style="display:inline-block;padding:${pad};font-size:${fs};background:#1d4ed8;color:#fff;` +
+    `style="display:inline-block;padding:${pad};font-size:${fs};background:#c93b12;color:#fff;` +
     `border-radius:6px;text-decoration:none;font-weight:600;">` +
     `Buka halaman ${esc(namaHalaman(file))}</a>`;
 }
@@ -385,7 +385,7 @@ function renderPanduan(id) {
 
   const langkah = (k.langkah || []).map((s, i) => `
     <div style="display:flex;gap:10px;padding:10px 0;border-top:1px solid #e5e7eb;">
-      <div style="flex:0 0 26px;height:26px;border-radius:50%;background:#1d4ed8;color:#fff;
+      <div style="flex:0 0 26px;height:26px;border-radius:50%;background:#c93b12;color:#fff;
                   font-weight:700;display:flex;align-items:center;justify-content:center;font-size:13px;">
         ${i + 1}
       </div>

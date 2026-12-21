@@ -264,7 +264,7 @@ function renderHistory() {
     tb.innerHTML = state.hist.map(r => {
       const total = Number(r.total_selisih_idr || 0);
       const active = Number(r.opname_id) === Number(state.currentId);
-      return `<tr data-id="${r.opname_id}" style="cursor:pointer;${active ? 'background:#eff6ff;' : ''}">
+      return `<tr data-id="${r.opname_id}" style="cursor:pointer;${active ? 'background:#fff1ec;' : ''}">
         <td data-label="No. Opname"><b>${esc(r.opname_no)}</b></td>
         <td data-label="Tanggal">${fmtDate(r.opname_date)}</td>
         <td data-label="Status">${statusBadge(r.status)}</td>
@@ -366,7 +366,7 @@ function renderDetailHeader() {
   info.push(`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
     <span style="font-size:17px;font-weight:700;">${esc(h.opname_no || '')}</span>
     ${statusBadge(st)}
-    ${h.journal_no ? `<span style="font-size:12px;background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:4px;font-weight:600;">Jurnal ${esc(h.journal_no)}</span>` : ''}
+    ${h.journal_no ? `<span style="font-size:12px;background:#ffdccf;color:#a32e0d;padding:2px 8px;border-radius:4px;font-weight:600;">Jurnal ${esc(h.journal_no)}</span>` : ''}
   </div>`);
 
   const parts = [`Tanggal <b>${fmtDate(h.opname_date)}</b>`];
@@ -605,7 +605,7 @@ function setSelisihCard(balance, hint) {
   const v = Number(balance || 0);
   const clean = Math.abs(v) < 0.005;
   el.textContent = 'Rp ' + fmt(v);
-  el.style.color = clean ? '#065f46' : (v > 0 ? '#1e40af' : '#991b1b');
+  el.style.color = clean ? '#065f46' : (v > 0 ? '#a32e0d' : '#991b1b');
   document.getElementById('selisihHint').textContent = hint !== undefined
     ? hint
     : (clean ? 'Bersih ✓ (tidak ada selisih menggantung)'

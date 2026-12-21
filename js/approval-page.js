@@ -64,7 +64,7 @@ function curBadge(so) {
   const cur = soCur(so);
   if (cur !== 'USD') return '';
   // v11.125 — badge EKSPOR dihapus: semua penjualan lokal, PPN tetap dipungut.
-  return ` <span style="background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;">USD</span>`;
+  return ` <span style="background:#ffdccf;color:#a32e0d;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;">USD</span>`;
 }
 // v11.131 — badge untuk SO tanpa PPN (sales_orders.is_export dipakai kembali
 // sebagai penanda "tanpa PPN"; berlaku untuk IDR maupun USD).
@@ -76,7 +76,7 @@ function nonPpnBadge(so) {
 // (sales_orders.ppn_included; lihat SQL-v11.137).
 function includePpnBadge(so) {
   if (!so?.ppn_included) return '';
-  return ` <span style="background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;" title="Harga jual sudah termasuk PPN">INCL. PPN</span>`;
+  return ` <span style="background:#ffdccf;color:#a32e0d;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;" title="Harga jual sudah termasuk PPN">INCL. PPN</span>`;
 }
 // Baris kecil "kurs + setara rupiah" untuk SO valas.
 // grand_total_idr = 0 (data lama) → hitung sendiri grand_total × kurs.
@@ -166,7 +166,7 @@ function poIncludePpnBadge(flag) {
   if (!flag) return '';
   return ' <span style="font-family:system-ui,sans-serif;display:inline-block;'
     + 'padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;'
-    + 'background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;'
+    + 'background:#fff1ec;color:#a32e0d;border:1px solid #ffc4ae;'
     + 'white-space:nowrap;vertical-align:middle;" '
     + 'title="Harga satuan sudah termasuk PPN — PPN ada di dalam harga">INCL. PPN</span>';
 }
@@ -324,7 +324,7 @@ async function renderList() {
     const statusBadge = s => {
       const colors = {
         pending_approval: '#fef3c7|#92400e',
-        approved:         '#dbeafe|#1e40af'
+        approved:         '#ffdccf|#a32e0d'
       };
       const [bg, fg] = (colors[s] || '#e5e7eb|#374151').split('|');
       return `<span style="background:${bg};color:${fg};padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;text-transform:uppercase;">${esc(s)}</span>`;
@@ -462,7 +462,7 @@ function renderDetailPanel(panel, lines, so = {}) {
         ⚠ ${pendingCount} line harganya berbeda dari price list. Periksa sebelum approve.
       </div>`
     : (noPlCount > 0
-      ? `<div style="background:#e0f2fe;color:#075985;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;font-weight:600;">
+      ? `<div style="background:#ffe3d6;color:#a32e0d;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;font-weight:600;">
         ℹ ${noPlCount} line belum punya price list (harga diisi manual). Cek kewajaran harganya.
       </div>`
       : `<div style="background:#d1fae5;color:#065f46;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;font-weight:600;">
@@ -482,7 +482,7 @@ function renderDetailPanel(panel, lines, so = {}) {
   // v11.137 — SO harga SUDAH termasuk PPN: approver melihat DPP & PPN yang
   // "tersembunyi" di dalam harga jual sebelum menyetujui.
   const includePpnBanner = (!so.is_export && so.ppn_included)
-    ? `<div style="background:#dbeafe;color:#1e40af;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;line-height:1.6;">
+    ? `<div style="background:#ffdccf;color:#a32e0d;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;line-height:1.6;">
         <b>HARGA SUDAH TERMASUK PPN</b> — harga jual ${money(so.total_amount)} adalah
         nilai yang dibayar customer. Rincian pajaknya:
         DPP <b>${money(dppOf(so))}</b> + ${ppnLabel(so)}
@@ -517,7 +517,7 @@ function renderDetailPanel(panel, lines, so = {}) {
       switch (l.price_override_status) {
         case 'ok':       statusBadge = '<span style="background:#d1fae5;color:#065f46;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;">Sesuai</span>'; break;
         case 'pending':  statusBadge = '<span style="background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;">Pending</span>'; break;
-        case 'approved': statusBadge = '<span style="background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;">Approved</span>'; break;
+        case 'approved': statusBadge = '<span style="background:#ffdccf;color:#a32e0d;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;">Approved</span>'; break;
         case 'rejected': statusBadge = '<span style="background:#fee2e2;color:#991b1b;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;">Rejected</span>'; break;
         default:         statusBadge = '—';
       }
@@ -544,7 +544,7 @@ function renderDetailPanel(panel, lines, so = {}) {
     ${nonPpnBanner}
     ${includePpnBanner}
     ${cur === 'USD' ? `
-    <div style="background:#eef2ff;color:#312e81;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;line-height:1.7;">
+    <div style="background:#fff1ec;color:#7c2208;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;line-height:1.7;">
       <b>Mata uang: USD</b>
       · Kurs transaksi <b>${fmtKurs(so.exchange_rate)}</b><br>
       ${so.ppn_included ? 'DPP' : 'Penjualan'} ${money(so.ppn_included ? dppOf(so) : so.total_amount)}
@@ -553,7 +553,7 @@ function renderDetailPanel(panel, lines, so = {}) {
         : `· ${ppnLabel(so)} ${money(so.ppn_amount)} (setara ${fmt(ppnIdr(so))})`}
       · Grand total <b>${money(so.grand_total)}</b>
       · Setara rupiah <b>${fmt(idrEquiv(so))}</b>
-      <div style="font-size:11px;color:#4338ca;">${so.is_export
+      <div style="font-size:11px;color:#a32e0d;">${so.is_export
         ? 'Harga di bawah ini dalam USD. SO ini TANPA PPN: jurnal DO hanya mencatat piutang & pendapatan pada kurs di atas, tanpa baris PPN 2-1300.'
         : (so.ppn_included
           ? 'Harga di bawah ini dalam USD dan SUDAH termasuk PPN: jurnal DO mencatat pendapatan sebesar DPP (harga - PPN) dan PPN Keluaran senilai rupiah kurs di atas.'
@@ -1064,7 +1064,7 @@ function renderPODetailPanel(panel, res) {
   // v11.162 — PO harga sudah termasuk PPN: approver melihat DPP & PPN yang
   // "tersembunyi" di dalam harga sebelum menyetujui.
   const includeBanner = h.ppn_included
-    ? `<div style="background:#dbeafe;color:#1e40af;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;line-height:1.6;">
+    ? `<div style="background:#ffdccf;color:#a32e0d;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;line-height:1.6;">
         <b>HARGA SUDAH TERMASUK PPN</b> — total PO ${money(h.total)} adalah nilai yang
         dibayar ke supplier. Rincian pajaknya: DPP <b>${fmt(h.dpp_idr)}</b>
         + PPN <b>${fmt(h.ppn_amount_idr)}</b> = total <b>${fmt(h.total_idr)}</b>.
@@ -1074,10 +1074,10 @@ function renderPODetailPanel(panel, res) {
 
   // PO USD: approver wajib sadar kurs yang dipakai jurnal penerimaan barang.
   const usdBanner = cur === 'USD'
-    ? `<div style="background:#eef2ff;color:#312e81;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;line-height:1.7;">
+    ? `<div style="background:#fff1ec;color:#7c2208;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;line-height:1.7;">
         <b>Mata uang: USD</b> · Kurs transaksi <b>${fmtKurs(h.exchange_rate)}</b>
         · Total <b>${money(h.total)}</b> · Setara rupiah <b>${fmt(h.total_idr)}</b>
-        <div style="font-size:11px;color:#4338ca;">Harga di bawah ini dalam USD.
+        <div style="font-size:11px;color:#a32e0d;">Harga di bawah ini dalam USD.
         Penerimaan barang (GRN) memakai kurs ini untuk nilai rupiah (base) jurnal.</div>
       </div>`
     : '';
