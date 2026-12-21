@@ -47,8 +47,8 @@
       font-size: 13px;
       font-weight: 600;
     }
-    .btn-print { background: #2563eb; color: #fff; }
-    .btn-print:hover { background: #1d4ed8; }
+    .btn-print { background: #e8481c; color: #fff; }
+    .btn-print:hover { background: #c93b12; }
     .btn-close { background: #e5e7eb; color: #374151; }
     .btn-close:hover { background: #d1d5db; }
 
@@ -65,7 +65,7 @@
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
-      border-bottom: 3px solid #2563eb;
+      border-bottom: 3px solid #e8481c;
       padding-bottom: 12px;
       margin-bottom: 20px;
     }
@@ -74,7 +74,7 @@
     .company-name { font-size: 18px; font-weight: 700; color: #1a1a1a; margin-bottom: 4px; }
     .company-info { font-size: 11px; color: #4b5563; line-height: 1.5; }
     .company-right { text-align: right; flex-shrink: 0; }
-    .doc-title { font-size: 20px; font-weight: 700; color: #2563eb; margin-bottom: 4px; }
+    .doc-title { font-size: 20px; font-weight: 700; color: #e8481c; margin-bottom: 4px; }
     .doc-number { font-size: 13px; color: #4b5563; margin-bottom: 2px; }
     .doc-date { font-size: 12px; color: #6b7280; }
 
@@ -133,7 +133,7 @@
     .items-table tfoot td { padding: 8px 10px; font-weight: 600; }
     .items-table tfoot td.label { text-align: right; color: #374151; }
     .items-table tfoot td.value { text-align: right; font-variant-numeric: tabular-nums; }
-    .items-table tfoot tr.grand td { background: #eff6ff; font-size: 14px; color: #1e40af; }
+    .items-table tfoot tr.grand td { background: #fff1ec; font-size: 14px; color: #a32e0d; }
 
     /* v11.137 — blok "Perhitungan PPN" untuk invoice dengan harga jual yang
        SUDAH termasuk PPN (sales_orders.ppn_included). Isinya murni
@@ -141,13 +141,13 @@
        dijamin persis sama dengan GRAND TOTAL tabel item di atasnya. */
     .ppn-calc-invoice {
       margin-top: 10px;
-      border: 1px solid #bfdbfe;
+      border: 1px solid #ffc4ae;
       border-radius: 6px;
       overflow: hidden;
       page-break-inside: avoid;
     }
     .ppn-calc-invoice .ppn-calc-title {
-      background: #eff6ff; color: #1e40af;
+      background: #fff1ec; color: #a32e0d;
       font-size: 11px; font-weight: 700; text-transform: uppercase;
       padding: 6px 10px;
     }
@@ -161,7 +161,7 @@
       white-space: nowrap; width: 40%;
     }
     .ppn-calc-invoice tr.total td {
-      border-bottom: none; font-weight: 700; color: #1e40af;
+      border-bottom: none; font-weight: 700; color: #a32e0d;
       background: #f8fbff;
     }
 
@@ -179,7 +179,7 @@
       background: #fafafa;
     }
     .payment-block-title {
-      font-size: 11px; font-weight: 700; color: #2563eb;
+      font-size: 11px; font-weight: 700; color: #e8481c;
       margin-bottom: 6px; text-transform: uppercase;
     }
     .payment-block-detail { font-size: 11px; color: #4b5563; line-height: 1.6; }
@@ -187,13 +187,13 @@
 
     .payment-bank {
       padding: 8px 10px;
-      background: #eff6ff;
-      border-left: 3px solid #2563eb;
+      background: #fff1ec;
+      border-left: 3px solid #e8481c;
       border-radius: 4px;
       margin: 6px 0;
     }
     .payment-bank .bank-name {
-      font-size: 12px; font-weight: 700; color: #1e40af; margin-bottom: 2px;
+      font-size: 12px; font-weight: 700; color: #a32e0d; margin-bottom: 2px;
     }
     .payment-bank .bank-no {
       font-family: monospace; font-size: 14px; font-weight: 700; color: #1a1a1a;
@@ -615,7 +615,7 @@
             <div class="doc-title">INVOICE</div>
             <div class="doc-number">No: <b>${esc(invoiceNo)}</b></div>
             <div class="doc-date">Tanggal: ${fmtDate(so.so_date)}</div>
-            ${isUsd ? `<div class="doc-date" style="font-size:11px;margin-top:4px;font-weight:600;color:#1e40af;">
+            ${isUsd ? `<div class="doc-date" style="font-size:11px;margin-top:4px;font-weight:600;color:#a32e0d;">
               Mata uang: USD · Kurs: ${fmtKurs(kurs)}/USD
             </div>` : ''}
             <div class="doc-date" style="font-size:11px;margin-top:4px;">
@@ -729,8 +729,8 @@
             <div class="payment-block-detail">
               Silakan transfer ke rekening berikut:
               ${bankHtml}
-              <div style="margin-top:8px;padding:6px;background:#eff6ff;border-radius:4px;">
-                Nominal: <b style="color:#1e40af;">${money(grandTotal)}</b><br>
+              <div style="margin-top:8px;padding:6px;background:#fff1ec;border-radius:4px;">
+                Nominal: <b style="color:#a32e0d;">${money(grandTotal)}</b><br>
                 Berita Transfer: <b>${esc(invoiceNo)}</b>
                 ${isUsd ? '<br><span style="font-size:11px;color:#6b7280;">Mohon transfer dalam USD ke rekening valas (USD) perusahaan.</span>' : ''}
               </div>
@@ -743,7 +743,7 @@
               ${doRef ? `dengan nomor <b>${esc(doRef.do_no)}</b>` : ''}.
               Pembayaran dianggap sah setelah dana diterima di rekening perusahaan
               dan bukti transfer dikonfirmasi.
-              ${invoiceNote ? `<div style="margin-top:8px;padding:6px;background:#eff6ff;border-radius:4px;white-space:pre-wrap;"><b>Catatan:</b> ${esc(invoiceNote)}</div>` : ''}
+              ${invoiceNote ? `<div style="margin-top:8px;padding:6px;background:#fff1ec;border-radius:4px;white-space:pre-wrap;"><b>Catatan:</b> ${esc(invoiceNote)}</div>` : ''}
               ${soNote ? `<div style="margin-top:6px;font-size:11px;color:#374151;white-space:pre-wrap;">Catatan SO: ${esc(soNote)}</div>` : ''}
             </div>
           </div>

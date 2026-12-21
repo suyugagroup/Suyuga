@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pembelian — Suyuga Accounting</title>
-  <link rel="stylesheet" href="./css/style.css?v=11.161">
+  <link rel="stylesheet" href="./css/style.css?v=11.178">
   <style>
     /* Tabel modul Pembelian (PO, baris PO, GRN) */
     .pb-table { width: 100%; border-collapse: collapse; table-layout: auto; }
@@ -76,7 +76,7 @@
     .pb-kpi .val { font-size: 18px; font-weight: 700; margin-top: 2px; }
     .pb-kpi .sub { font-size: 11px; color: #6b7280; margin-top: 2px; }
     .pb-progress { height: 6px; background: #e5e7eb; border-radius: 999px; overflow: hidden; min-width: 60px; }
-    .pb-progress > i { display: block; height: 100%; background: #2563eb; }
+    .pb-progress > i { display: block; height: 100%; background: #e8481c; }
     .pb-detail-grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
       gap: 10px; font-size: 13px; margin-bottom: 12px;
@@ -86,11 +86,11 @@
        Hanya tampil saat centang "Harga satuan sudah termasuk PPN" aktif; isinya
        murni administrasi pajak (DPP & PPN di dalam harga beli). */
     .pb-ppn-calc {
-      border: 1px solid #bfdbfe; border-radius: 8px; overflow: hidden;
+      border: 1px solid #ffc4ae; border-radius: 8px; overflow: hidden;
       background: #fff; margin-top: 12px; max-width: 520px;
     }
     .pb-ppn-calc-head {
-      background: #eff6ff; color: #1e40af; font-weight: 600;
+      background: #fff1ec; color: #a32e0d; font-weight: 600;
       font-size: 13px; padding: 7px 12px;
     }
     .pb-ppn-calc-body {
@@ -102,15 +102,15 @@
       gap: 12px; font-variant-numeric: tabular-nums;
     }
     .pb-ppn-calc-row.total {
-      border-top: 1px dashed #bfdbfe; margin-top: 3px; padding-top: 7px;
-      font-weight: 700; color: #1e40af;
+      border-top: 1px dashed #ffc4ae; margin-top: 3px; padding-top: 7px;
+      font-weight: 700; color: #a32e0d;
     }
     .pb-ppn-calc-note { font-size: 11px; color: #6b7280; line-height: 1.5; }
     /* v11.162 — badge harga include PPN (daftar & detail PO). */
     .pb-incl-badge {
       display: inline-block; padding: 2px 8px; border-radius: 999px;
-      font-size: 11px; font-weight: 600; background: #eff6ff; color: #1e40af;
-      border: 1px solid #bfdbfe; margin-left: 6px; white-space: nowrap;
+      font-size: 11px; font-weight: 600; background: #fff1ec; color: #a32e0d;
+      border: 1px solid #ffc4ae; margin-left: 6px; white-space: nowrap;
     }
     @media (max-width: 640px) {
       .pb-ppn-calc-row { flex-direction: column; gap: 2px; }
@@ -488,6 +488,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script type="module" src="./js/pembelian-page.js?v=11.175"></script>
+  <script type="module" src="./js/pembelian-page.js?v=11.178"></script>
 </body>
 </html>
