@@ -27,7 +27,7 @@ body {
   font-size: 14px; font-weight: 500;
   background: #e5e7eb; color: #374151;
 }
-.nav a.active { background: #2563eb; color: #fff; }
+.nav a.active { background: #e8481c; color: #fff; }
 
 /* Card */
 .card {
@@ -45,8 +45,8 @@ body {
   font-size: 14px; font-weight: 600; cursor: pointer;
   transition: background 0.15s;
 }
-.btn-primary { background: #2563eb; color: #fff; }
-.btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+.btn-primary { background: #e8481c; color: #fff; }
+.btn-primary:hover:not(:disabled) { background: #c93b12; }
 .btn-danger { background: #dc2626; color: #fff; }
 .btn-secondary { background: #e5e7eb; color: #374151; }
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -65,7 +65,7 @@ body {
 }
 .form-row input:focus,
 .form-row select:focus {
-  border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+  border-color: #e8481c; box-shadow: 0 0 0 3px rgba(232,72,28,0.1);
 }
 
 /* Input/select ringkas di luar .form-row (filter, toolbar tabel).
@@ -76,7 +76,7 @@ body {
   background: #fff;
 }
 .input:focus {
-  border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+  border-color: #e8481c; box-shadow: 0 0 0 3px rgba(232,72,28,0.1);
 }
 .form-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 
@@ -89,8 +89,8 @@ tbody tr:hover { background: #f9fafb; }
 
 /* Baris tabel yang bisa diklik (mis. Daftar Stok -> Kartu Stok) */
 .row-clickable { cursor: pointer; }
-.row-clickable:hover { background: #eff6ff !important; }
-.row-clickable:focus { outline: 2px solid #93c5fd; outline-offset: -2px; }
+.row-clickable:hover { background: #fff1ec !important; }
+.row-clickable:focus { outline: 2px solid #ff9d7a; outline-offset: -2px; }
 
 /* ---------------------------------------------------------------
    Payment Request — tabel rincian FORM (payment-request.html #tblFormLines)
@@ -121,8 +121,8 @@ tbody tr:hover { background: #f9fafb; }
 #tblFormLines td input:focus,
 #tblFormLines td select:focus {
   outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+  border-color: #e8481c;
+  box-shadow: 0 0 0 3px rgba(232,72,28,0.1);
 }
 #tblFormLines .line-rate,
 #tblFormLines .line-amount { text-align: right; }
@@ -173,7 +173,7 @@ tbody tr:hover { background: #f9fafb; }
 .card-unit-btn:last-child { border-right: 0; }
 .card-unit-btn:hover:not(:disabled) { background: #f3f4f6; }
 .card-unit-btn.active {
-  background: #2563eb;
+  background: #e8481c;
   color: #fff;
   font-weight: 600;
 }
@@ -186,7 +186,7 @@ tbody tr:hover { background: #f9fafb; }
   background: transparent; border: none; border-bottom: 2px solid transparent;
   cursor: pointer; color: #6b7280; margin-bottom: -2px;
 }
-.tabs button.active { color: #2563eb; border-bottom-color: #2563eb; }
+.tabs button.active { color: #e8481c; border-bottom-color: #e8481c; }
 
 /* Notifikasi */
 .toast {
@@ -238,7 +238,7 @@ tbody tr:hover { background: #f9fafb; }
   margin-top: 10px;
   padding: 8px 12px;
   border: 1px solid #e5e7eb;
-  border-left: 3px solid #2563eb;
+  border-left: 3px solid #e8481c;
   border-radius: 4px;
   background: #f8fafc;
   font-size: 12px;
@@ -309,8 +309,8 @@ tbody tr:hover { background: #f9fafb; }
 .line-row .line-base {
   display: block; text-align: right; font-size: 12px;
   font-variant-numeric: tabular-nums;
-  padding: 9px 8px; background: #eef2ff; border-radius: 6px;
-  color: #1e3a8a; font-weight: 600; white-space: nowrap;
+  padding: 9px 8px; background: #fff1ec; border-radius: 6px;
+  color: #7c2208; font-weight: 600; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis;
 }
 .line-row .line-base.base-zero { color: #9ca3af; font-weight: 500; }
@@ -331,11 +331,11 @@ tbody tr:hover { background: #f9fafb; }
 .line-row .acc-chip {
   width: 100%; text-align: left; cursor: pointer;
   padding: 9px 8px; font-size: 12px; font-weight: 600;
-  background: #eef2ff; color: #1e3a8a;
-  border: 1px dashed #a5b4fc; border-radius: 6px;
+  background: #fff1ec; color: #7c2208;
+  border: 1px dashed #ffb08f; border-radius: 6px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.line-row .acc-chip:hover { background: #e0e7ff; border-color: #6366f1; }
+.line-row .acc-chip:hover { background: #ffdccf; border-color: #e8481c; }
 .line-row .acc-chip.acc-chip-changed {
   background: #fef3c7; color: #92400e;
   border: 1px solid #f59e0b;
@@ -347,7 +347,7 @@ tbody tr:hover { background: #f9fafb; }
   color: #374151; cursor: pointer; white-space: nowrap;
 }
 .line-row .acc-actions .acc-lock {
-  border-color: #a5b4fc; background: #eef2ff; color: #3730a3; font-weight: 600;
+  border-color: #ffb08f; background: #fff1ec; color: #7c2208; font-weight: 600;
 }
 .line-row .acc-actions .acc-revert {
   border-color: #f59e0b; background: #fffbeb; color: #92400e; font-weight: 600;
@@ -361,7 +361,7 @@ tbody tr:hover { background: #f9fafb; }
 
 .journal-summary {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 12px; background: #eef2ff; border-radius: 8px;
+  padding: 12px; background: #fff1ec; border-radius: 8px;
   font-size: 14px; gap: 12px; flex-wrap: wrap;
 }
 
@@ -371,7 +371,7 @@ tbody tr:hover { background: #f9fafb; }
 .journal-summary .sum-left { display: flex; flex-direction: column; gap: 5px; }
 .journal-summary .sum-cur { display: flex; gap: 8px; flex-wrap: wrap; }
 .journal-summary .sum-cur-item {
-  background: #e0e7ff; color: #3730a3; border-radius: 6px;
+  background: #ffdccf; color: #7c2208; border-radius: 6px;
   padding: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums;
 }
 .journal-summary .sum-base { font-size: 14px; }
@@ -379,11 +379,11 @@ tbody tr:hover { background: #f9fafb; }
    Hanya tampil saat Perlakuan PPN = "Harga sudah termasuk PPN"; isinya murni
    administrasi pajak (DPP & PPN di dalam harga jual). */
 .so-ppn-calc {
-  border: 1px solid #bfdbfe; border-radius: 8px; overflow: hidden;
+  border: 1px solid #ffc4ae; border-radius: 8px; overflow: hidden;
   background: #fff;
 }
 .so-ppn-calc-head {
-  background: #eff6ff; color: #1e40af; font-weight: 600;
+  background: #fff1ec; color: #a32e0d; font-weight: 600;
   font-size: 13px; padding: 7px 12px;
 }
 .so-ppn-calc-body {
@@ -395,8 +395,8 @@ tbody tr:hover { background: #f9fafb; }
   gap: 12px; font-variant-numeric: tabular-nums;
 }
 .so-ppn-calc-row.total {
-  border-top: 1px dashed #bfdbfe; margin-top: 3px; padding-top: 7px;
-  font-weight: 700; color: #1e40af;
+  border-top: 1px dashed #ffc4ae; margin-top: 3px; padding-top: 7px;
+  font-weight: 700; color: #a32e0d;
 }
 .so-ppn-calc-note { font-size: 11px; color: #6b7280; line-height: 1.5; }
 @media (max-width: 640px) {
@@ -458,7 +458,7 @@ tbody tr:hover { background: #f9fafb; }
   display: inline-block; padding: 2px 8px; border-radius: 4px;
   font-size: 11px; font-weight: 600; text-transform: uppercase;
 }
-.badge-asset     { background: #dbeafe; color: #1e40af; }
+.badge-asset     { background: #ffdccf; color: #a32e0d; }
 .badge-liability { background: #fee2e2; color: #991b1b; }
 .badge-equity    { background: #fef3c7; color: #92400e; }
 .badge-revenue   { background: #d1fae5; color: #065f46; }
@@ -645,14 +645,14 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
 
 /* ==== Laba Rugi & Neraca ==== */
 .report-section-title {
-  font-weight: 700; background: #eef2ff; color: #1e40af;
+  font-weight: 700; background: #fff1ec; color: #a32e0d;
   padding: 10px 12px; font-size: 13px; text-transform: uppercase;
 }
 .report-subtotal {
   font-weight: 600; background: #f9fafb;
 }
 .report-grandtotal {
-  font-weight: 700; background: #dbeafe; font-size: 15px;
+  font-weight: 700; background: #ffdccf; font-size: 15px;
 }
 .report-grandtotal td { padding: 12px; }
 .balance-indicator {
@@ -723,7 +723,7 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
   border: 1px solid #d0d5dd; background: #f9fafb; color: #374151;
   border-radius: 4px; font-size: 9px; cursor: pointer;
 }
-.plan-move-btn:hover:not(:disabled) { background: #e8f0fe; border-color: #2563eb; color: #2563eb; }
+.plan-move-btn:hover:not(:disabled) { background: #ffdccf; border-color: #e8481c; color: #e8481c; }
 .plan-move-btn:disabled { opacity: .35; cursor: not-allowed; }
 #tbody-plans .plan-date-input {
   width: 130px; padding: 4px 6px; border: 1px solid #d0d5dd;
@@ -736,7 +736,7 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
 }
 #tbody-plans .plan-date-input:focus,
 #tbody-plans .plan-amount-input:focus {
-  outline: none; border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, .15);
+  outline: none; border-color: #e8481c; box-shadow: 0 0 0 2px rgba(232,72,28, .15);
 }
 .plan-grand { font-weight: 600; color: #111827; }
 .btn-plan-del {
@@ -836,7 +836,7 @@ body.freeze-head .tab-panel .table-wrap > table > tfoot td {
 }
 .combo-item:last-child { border-bottom: 0; }
 .combo-item:hover,
-.combo-item.active { background: #eff6ff; }
+.combo-item.active { background: #fff1ec; }
 .combo-item-main {
   font-family: monospace;
   font-size: 13px;
@@ -1054,7 +1054,7 @@ body.freeze-head .tab-panel .table-wrap > table > tfoot td {
   font-size: 11px;
   font-weight: 700;
 }
-.pf-badge.utama    { background: #dbeafe; color: #1e40af; }
+.pf-badge.utama    { background: #ffdccf; color: #a32e0d; }
 .pf-badge.aktif    { background: #d1fae5; color: #065f46; }
 .pf-badge.nonaktif { background: #e5e7eb; color: #374151; }
 .pf-badge.warn     { background: #fef3c7; color: #92400e; }
@@ -1113,13 +1113,13 @@ tr.pf-row:hover { background: #f9fafb; }
 .user-chip {
   display: inline-flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 4px 8px; max-width: 132px;
-  background: #eef2ff; border: 1px solid #dbeafe; border-radius: 10px;
-  color: #1e3a8a; cursor: pointer; line-height: 1.1;
+  background: #fff1ec; border: 1px solid #ffdccf; border-radius: 10px;
+  color: #7c2208; cursor: pointer; line-height: 1.1;
   transition: background 0.15s, border-color 0.15s;
 }
-.user-chip:hover { background: #e0e7ff; border-color: #c7d2fe; }
-.user-chip:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
-.user-chip-icon { display: inline-flex; color: #2563eb; }
+.user-chip:hover { background: #ffdccf; border-color: #ffc4ae; }
+.user-chip:focus-visible { outline: 2px solid #e8481c; outline-offset: 2px; }
+.user-chip-icon { display: inline-flex; color: #e8481c; }
 .user-chip-name {
   font-size: 11px; font-weight: 600; color: #334155;
   max-width: 116px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1149,7 +1149,7 @@ tr.pf-row:hover { background: #f9fafb; }
 }
 .profile-avatar {
   width: 44px; height: 44px; flex: 0 0 auto; border-radius: 50%;
-  background: #eef2ff; color: #2563eb;
+  background: #fff1ec; color: #e8481c;
   display: flex; align-items: center; justify-content: center;
 }
 .profile-head-text { min-width: 0; }
@@ -1239,8 +1239,8 @@ tr.pf-row:hover { background: #f9fafb; }
   background: #fff;
 }
 .ss-input:focus {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+  border-color: #e8481c;
+  box-shadow: 0 0 0 3px rgba(232,72,28,0.1);
 }
 .ss-list {
   overflow-y: auto;
@@ -1256,7 +1256,7 @@ tr.pf-row:hover { background: #f9fafb; }
 }
 .ss-item:last-child { border-bottom: 0; }
 .ss-item:hover,
-.ss-item.active { background: #eff6ff; }
+.ss-item.active { background: #fff1ec; }
 .ss-item.is-disabled {
   color: #9ca3af;
   background: #f9fafb;
