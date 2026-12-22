@@ -1,17 +1,17 @@
 // js/piutang-page.js
 import { supabase } from './supabase-client.js';
 import { requireAuth, logout } from './auth.js';
-import { renderNav, requirePageAccess, canAccess } from './access.js';
+import { renderNav, requirePageAccess, canAccess, tampilCatatanCabang } from './access.js';
 import { hasPermission, hasAnyPermission, preloadPermissions } from './permissions.js';
 // v11.169 — format tanggal tampilan: dd-mmm-yyyy / dd-mm-yyyy (js/date-format.js)
 import { fmtTglMmm, fmtTglWaktu } from './date-format.js?v=11.175';
-import { agingPiutang } from './reports.js';
+import { agingPiutang } from './reports.js?v=11.183';
 // v11.90 — form mini "Tambah Pelanggan Baru" (finance & supervisor).
 import { mountQuickAddPartner } from './partner-quick-add.js?v=11.177';
 
 // Penanda build: muncul di console + atribut <body data-build>.
 // Dipakai untuk memastikan browser TIDAK memuat versi lama dari cache.
-const BUILD = 'v11.175';
+const BUILD = 'v11.184';
 document.body.dataset.build = BUILD;
 console.info('[piutang-page] build ' + BUILD +
   ' — v11.90: tombol "+ Pelanggan Baru" (finance/supervisor; Master tetap admin)' +
@@ -29,7 +29,9 @@ console.info('[piutang-page] build ' + BUILD +
   ' · v11.136: tombol "📝 Catatan" di tab Invoice Baru (izin invoice.note,' +
   ' RPC set_invoice_note — tercetak di blok Catatan invoice)' +
   ' · v11.166: select baris invoice lama tidak lagi mengambil items.nama_jual' +
-  ' (fitur nama di dokumen jual dihentikan; nama tampil = items.name)');
+  ' (fitur nama di dokumen jual dihentikan; nama tampil = items.name)' +
+  ' · v11.184: Admin Cabang hanya melihat tab Invoice Baru (piutang cabang);' +
+  ' tab historis (Invoice Lama/Pembayaran/Aging/Komisi) disembunyikan');
 
 
 // ============================================================
@@ -313,7 +315,7 @@ function renderTable(rows) {
   tbody.innerHTML = rows.map(r => `
     <tr data-id="${r.id}" style="cursor:pointer;">
       <td data-label="Invoice No" style="font-family:monospace;font-size:12px;">${esc(r.invoice_no)}${r.source === 'so'
-        ? ' <span style="font-family:inherit;font-size:10px;background:#ffe3d6;color:#a32e0d;border-radius:4px;padding:1px 5px;margin-left:4px;">SO</span>'
+        ? ' <span style="font-family:inherit;font-size:10px;background:#f8e3e0;color:#5a1010;border-radius:4px;padding:1px 5px;margin-left:4px;">SO</span>'
         : ''}</td>
       <td data-label="Partner">${esc(r.partner?.name || '—')}</td>
       <td data-label="Sales">${esc(r.sales_rep?.code || '—')}</td>
@@ -389,7 +391,7 @@ function renderPagination() {
 
   const btn = (label, page, disabled, active) => {
     const style = active
-      ? 'padding:6px 12px;border-radius:6px;border:1px solid #e8481c;background:#e8481c;color:#fff;font-size:12px;cursor:pointer;'
+      ? 'padding:6px 12px;border-radius:6px;border:1px solid #8b1a1a;background:#8b1a1a;color:#fff;font-size:12px;cursor:pointer;'
       : 'padding:6px 12px;border-radius:6px;border:1px solid #d0d5dd;background:#fff;font-size:12px;cursor:pointer;';
     return `<button data-page="${page}" ${disabled ? 'disabled' : ''} style="${style}${disabled ? 'opacity:.5;cursor:not-allowed;' : ''}">${label}</button>`;
   };
@@ -463,7 +465,7 @@ async function openDetail(invoiceId) {
       <div><div style="font-size:11px;color:#6b7280;">Status</div><div>${statusBadge(inv.status)}</div></div>
       <div><div style="font-size:11px;color:#6b7280;">Subtotal</div><div style="font-weight:600;">${fmt(inv.subtotal)}</div></div>
       <div><div style="font-size:11px;color:#6b7280;">PPN (IDR)</div><div>${fmt(inv.ppn_amount_idr)}</div></div>
-      <div><div style="font-size:11px;color:#6b7280;">Total IDR</div><div style="font-weight:600;color:#e8481c;">${fmt(inv.total_idr)}</div></div>
+      <div><div style="font-size:11px;color:#6b7280;">Total IDR</div><div style="font-weight:600;color:#8b1a1a;">${fmt(inv.total_idr)}</div></div>
       ${inv.partial_payment_idr ? `<div style="grid-column:span 2;"><div style="font-size:11px;color:#6b7280;">Titip (DP)</div><div>${fmt(inv.partial_payment_idr)}</div>${inv.partial_payment_note ? `<div style="font-size:11px;color:#6b7280;">${esc(inv.partial_payment_note)}</div>` : ''}</div>` : ''}
       ${inv.commission_type ? `<div style="grid-column:span 2;"><div style="font-size:11px;color:#6b7280;">Titipan (komisi)</div><div>${esc(inv.commission_type)}${inv.commission_idr ? ' — ' + fmt(inv.commission_idr) : ''}</div>${inv.commission_note ? `<div style="font-size:11px;color:#6b7280;">${esc(inv.commission_note)}</div>` : ''}</div>` : ''}
       ${inv.paid_date ? `<div style="grid-column:span 2;"><div style="font-size:11px;color:#6b7280;">Paid</div><div>${fmtDate(inv.paid_date)}</div>${inv.paid_note ? `<div style="font-size:11px;color:#6b7280;">${esc(inv.paid_note)}</div>` : ''}</div>` : ''}
@@ -539,7 +541,7 @@ async function openDetail(invoiceId) {
     }
     return `<a href="./journal.html?q=${encodeURIComponent(jn)}&id=${p.journal_id}&back=piutang.html"
       title="Buka jurnal ${esc(jn)}"
-      style="font-family:monospace;font-size:12px;background:#ffdccf;color:#a32e0d;padding:2px 6px;border-radius:4px;text-decoration:none;">${esc(jn)}</a>`;
+      style="font-family:monospace;font-size:12px;background:#f8e3e0;color:#5a1010;padding:2px 6px;border-radius:4px;text-decoration:none;">${esc(jn)}</a>`;
   };
 
   if (!e3 && pays && pays.length) {
@@ -893,7 +895,7 @@ function journalBadge(r) {
   }
   const isRec = jn.toUpperCase().startsWith('REC-');
   const style = isRec
-    ? 'background:#ffdccf;color:#a32e0d;'
+    ? 'background:#f8e3e0;color:#5a1010;'
     : 'background:#e5e7eb;color:#374151;';
   return `<span title="${esc(jn)}" style="${style}padding:2px 6px;border-radius:4px;font-family:monospace;">${esc(jn)}</span>`;
 }
@@ -1575,6 +1577,9 @@ async function exportSoInvoices() {
   await preloadPermissions();
   await renderNav(document.getElementById('mainNav'), 'piutang');
 
+  // v11.183 — label cabang untuk role Admin Cabang (batas data di RLS + RPC)
+  await tampilCatatanCabang('branchNote', role);
+
   state.canViewInvoice   = await hasPermission('historical.view');
   state.canViewAging     = await hasPermission('reports.aging_piutang');
   state.canExport        = await hasPermission('historical.export');
@@ -1592,16 +1597,28 @@ async function exportSoInvoices() {
   // v11.136 — tombol "📝 Catatan" di tab Invoice Baru (RPC set_invoice_note).
   state.canNoteInvoice   = await hasPermission('invoice.note');
 
+  // v11.184 — KEPUTUSAN PEMILIK: piutang historis (impor Zahir) BUKAN data
+  // cabang. historical_invoices.so_id kosong untuk data impor, jadi Admin
+  // Cabang selalu melihat 0 baris di tab-tab historis. Supaya tidak muncul
+  // tab kosong yang membingungkan, tab yang isinya murni historis
+  // (Invoice Lama, Pembayaran, Aging, Komisi) disembunyikan untuk role ini;
+  // yang relevan hanya tab "Invoice Baru" (v_sales_invoice cabangnya).
+  // Batas data tetap dijaga RLS (branch_guard_hist_inv_select).
+  const isAdmCabang = String(role || '').toLowerCase() === 'adm_cabang';
+
   const tabPerms = {
-    invoice:      state.canViewInvoice,
+    invoice:      state.canViewInvoice && !isAdmCabang,
     'invoice-so': state.canViewSoInvoice,
-    payment:      state.canViewPayment,
-    aging:        state.canViewAging
+    payment:      state.canViewPayment && !isAdmCabang,
+    aging:        state.canViewAging && !isAdmCabang
   };
   let firstAllowed = null;
   document.querySelectorAll('.tabs button').forEach(btn => {
     const tab = btn.dataset.tab;
     if (tab === 'commission') {
+      // v11.184 — komisi dihitung dari invoice historis; tidak relevan untuk
+      // Admin Cabang (lihat catatan isAdmCabang di atas).
+      if (isAdmCabang) { btn.style.display = 'none'; return; }
       if (!firstAllowed) firstAllowed = tab;
       return;
     }
