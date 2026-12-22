@@ -1296,3 +1296,136 @@ tr.pf-row:hover { background: #f9fafb; }
   .ss-panel { display: none !important; }
 }
 
+/* =================================================================
+   v11.180 — TEKS LEBIH BESAR DI LAYAR HP (<= 640px)
+   Masalah: di HP semua teks terasa kecil karena ukurannya dipatok px untuk
+   desktop (badan 15px, tabel 14px, label/hint 11-13px). Browser HP tidak
+   membesarkan teks itu sendiri (viewport = lebar perangkat), jadi pemakai
+   harus mencubit layar (zoom) supaya bisa membaca.
+   Solusi: pada layar <= 640px semua ukuran huruf dinaikkan +-2px
+   (badan 15 -> 17px, tabel 14 -> 16px, 13 -> 15px, 12 -> 14px, 11 -> 13px;
+   yang paling kecil 8-10px menjadi 12px). Hierarki tetap sama, hanya
+   skalanya yang naik. Blok ini hanya berlaku untuk MEDIA LAYAR, sehingga
+   hasil cetak A4 (@media print) tidak berubah sama sekali.
+   Catatan: sebagian ukuran ditulis sebagai style inline di HTML/JS
+   (mis. style="font-size:12px"), sehingga TIDAK bisa dikalahkan aturan
+   biasa — karena itu blok ini memakai selektor atribut + !important.
+   ================================================================= */
+@media screen and (max-width: 640px) {
+  /* --- Dasar --- */
+  body { font-size: 17px; }
+  .topbar h1 { font-size: 22px; }
+  .nav a { font-size: 16px; }
+  .tabs button { font-size: 16px; }
+  .btn { font-size: 16px; }
+  .btn.btn-xs { font-size: 14px; }
+  table { font-size: 16px; }
+  th { font-size: 13px; }
+  td::before { font-size: 14px; }   /* judul kolom kartu (mobile-labels.js) */
+  .form-row label { font-size: 15px; }
+  .form-row input,
+  .form-row select { font-size: 16px; }
+  .input { font-size: 16px; }
+  .toast { font-size: 15px; }
+  .conn-banner { font-size: 15px; }
+  .conn-banner button { font-size: 15px; }
+  .card-unit-btn { font-size: 15px; }
+  .partner-preview { font-size: 14px; }
+  .partner-preview-title { font-size: 12px; }
+
+  /* --- Form jurnal --- */
+  .line-row .lf > label { font-size: 13px; }
+  .line-row .line-base { font-size: 14px; }
+  .line-row input, .line-row select { font-size: 15px; }
+  .line-row .acc-chip { font-size: 14px; }
+  .line-row .acc-actions button { font-size: 13px; }
+  .journal-summary { font-size: 16px; }
+  .journal-summary .sum-cur-item { font-size: 14px; }
+  .journal-summary .sum-base { font-size: 16px; }
+  .journal-list-item { font-size: 16px; }
+  .journal-list-item .meta { font-size: 14px; }
+  .so-ppn-calc-head,
+  .so-ppn-calc-body { font-size: 15px; }
+  .so-ppn-calc-note { font-size: 13px; }
+
+  /* --- Form Payment Request (ID dipakai supaya menang dari aturan ID) --- */
+  #tblFormLines td input,
+  #tblFormLines td select { font-size: 15px; }
+  #tblFormLines .line-del { font-size: 14px; }
+
+  /* --- Laporan --- */
+  .report-header h3 { font-size: 18px; }
+  .report-section-title { font-size: 15px; }
+  .report-grandtotal { font-size: 17px; }
+  .badge-type { font-size: 13px; }
+
+  /* --- Hutang: Rencana Bayar --- */
+  .plan-move-btn { width: 28px; height: 26px; font-size: 12px; }
+  #tbody-plans .plan-date-input,
+  #tbody-plans .plan-amount-input { font-size: 15px; }
+  .btn-plan-del { font-size: 14px; }
+  #tfoot-plans td { font-size: 14px; }
+
+  /* --- Picker invoice & badge notifikasi --- */
+  .combo-item-main { font-size: 15px; }
+  .combo-item-sub { font-size: 13px; }
+  .combo-empty { font-size: 14px; }
+  .nav-badge, .tab-badge { font-size: 13px; line-height: 20px; min-width: 20px; }
+
+  /* --- Form mini tambah pelanggan (partner-quick-add.js) --- */
+  .qa-dialog h3 { font-size: 18px; }
+  .qa-hint { font-size: 14px; }
+  .qa-error { font-size: 15px; }
+
+  /* --- Kartu profil Master Data (.pf-*) --- */
+  .pf-kicker { font-size: 13px; }
+  .pf-title { font-size: 18px; }
+  .pf-subtitle { font-size: 14px; }
+  .pf-section h4 { font-size: 14px; }
+  .pf-grid { font-size: 15px; }
+  .pf-note, .pf-empty { font-size: 14px; }
+  .pf-table { font-size: 14px; }
+  .pf-table th { font-size: 13px; }
+  .pf-badge { font-size: 13px; }
+  .pf-check { font-size: 14px; }
+
+  /* --- Chip user di topbar + panel "Profil Saya" --- */
+  .user-chip-name { font-size: 13px; max-width: 96px; }
+  .profile-head h3 { font-size: 18px; }
+  .profile-head-sub { font-size: 14px; }
+  .profile-row { font-size: 15px; }
+  .profile-key { font-size: 14px; }
+  .profile-tag { font-size: 13px; }
+  .profile-note { font-size: 14px; }
+  .profile-form .form-row input,
+  .profile-form .form-row select { font-size: 16px; }
+  .profile-hint { font-size: 14px; }
+  .profile-actions .btn { font-size: 15px; }
+
+  /* --- Dropdown bisa dicari (searchable-select.js) --- */
+  .ss-panel { font-size: 15px; }
+  .ss-item { font-size: 16px; }
+  .ss-input { font-size: 16px; }
+  .ss-group, .ss-info { font-size: 12px; }
+  .ss-empty { font-size: 14px; }
+
+  /* --- Ukuran huruf yang ditulis INLINE di HTML/JS (style="font-size:..") ---
+     Selektor atribut + !important wajib: tanpa itu deklarasi inline menang.
+     Dua bentuk penulisan dicakup — "font-size:12px" (template HTML/JS) dan
+     "font-size: 12px" (hasil element.style.fontSize). Nilai dinaikkan +-2px
+     dengan urutan yang sama seperti komponen di atas, jadi hierarki teks
+     (judul > isi > keterangan) tetap terjaga. */
+  [style*="font-size:8px"],    [style*="font-size: 8px"],
+  [style*="font-size:8.5px"],  [style*="font-size: 8.5px"]   { font-size: 11px !important; }
+  [style*="font-size:9px"],    [style*="font-size: 9px"],
+  [style*="font-size:9.5px"],  [style*="font-size: 9.5px"],
+  [style*="font-size:10px"],   [style*="font-size: 10px"]    { font-size: 12px !important; }
+  [style*="font-size:11px"],   [style*="font-size: 11px"]    { font-size: 13px !important; }
+  [style*="font-size:12px"],   [style*="font-size: 12px"],
+  [style*="font-size:12.5px"], [style*="font-size: 12.5px"]  { font-size: 14px !important; }
+  [style*="font-size:13px"],   [style*="font-size: 13px"]    { font-size: 15px !important; }
+  [style*="font-size:14px"],   [style*="font-size: 14px"]    { font-size: 16px !important; }
+  [style*="font-size:15px"],   [style*="font-size: 15px"]    { font-size: 17px !important; }
+  [style*="font-size:16px"],   [style*="font-size: 16px"]    { font-size: 18px !important; }
+}
+
