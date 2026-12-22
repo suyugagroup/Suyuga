@@ -70,11 +70,48 @@ export {
 // ============================================================
 const PAGE_LINES = 1000;
 
-async function nativeNominalByAccount(accountIds) {
-  const nominal = new Map();      // account_id -> Map(valuta -> nominal)
-  const ids = (accountIds || []).filter(Boolean);
-  if (!ids.length) return nominal;
+// v11.181 — CACHE NOMINAL VALAS PER PEMUATAN HALAMAN + ANTI PERMINTAAN GANDA
+// ------------------------------------------------------------
+// Dashboard memanggil bankBalanceSummary() dan plafonRkHutang() hampir
+// bersamaan, padahal akun plafon RK (1-1110 / 1-1120 / 1-1130) JUGA akun
+// bank. Dulu baris jurnal valas akun-akun itu dibaca DUA KALI, masing-masing
+// dengan paginasi 1000 baris per permintaan (PostgREST memotong di 1000
+// baris) -> dashboard terasa lambat, terutama di HP.
+// Sekarang:
+//   * nominal per akun di-cache selama halaman terbuka (modul = per halaman),
+//   * permintaan kedua menunggu yang pertama lalu memakai cache,
+//   * bila RPC agregat nominal_valas_per_akun (SQL/suyuga-17) sudah ada,
+//     SATU permintaan cukup untuk semua akun (tanpa paginasi).
+let nominalFetchedIds = new Set();   // account_id yang baris valasnya sudah diambil
+let nominalCache = new Map();        // account_id -> Map(valuta -> nominal)
+let nominalLoading = null;           // Promise pengambilan yang sedang berjalan
+let nominalRpcHilang = false;        // RPC agregat belum ada di DB
 
+function catatNominal(map, accountId, currency, nominal) {
+  const cur = String(currency || 'IDR').trim().toUpperCase() || 'IDR';
+  if (cur === 'IDR') return;                              // nominal IDR = rupiah
+  const per = map.get(accountId) || new Map();
+  per.set(cur, (per.get(cur) || 0) + nominal);
+  map.set(accountId, per);
+}
+
+// RPC agregat (SQL/suyuga-17-kecepatan-dashboard.sql). null = RPC belum ada.
+async function nominalValasRpc(ids) {
+  if (nominalRpcHilang) return null;
+  const { data, error } = await supabase.rpc('nominal_valas_per_akun', { p_account_ids: ids });
+  if (!error) return data || [];
+  const pesan = String(error.message || '');
+  if (error.code === 'PGRST202' || /schema cache|does not exist/i.test(pesan)) {
+    nominalRpcHilang = true;                              // pakai cara lama (REST)
+  } else {
+    console.warn('[nativeNominalByAccount] RPC nominal_valas_per_akun:', pesan);
+  }
+  return null;
+}
+
+// Cara lama: baca journal_lines per 1000 baris (dipakai bila RPC belum ada).
+async function nominalValasRest(ids) {
+  const map = new Map();
   for (let from = 0; ; from += PAGE_LINES) {
     const { data, error } = await supabase
       .from('journal_lines')
@@ -88,16 +125,55 @@ async function nativeNominalByAccount(accountIds) {
       break;
     }
     for (const l of (data || [])) {
-      const cur = String(l.currency_code || l.journals?.currency_code || 'IDR')
-        .trim().toUpperCase() || 'IDR';
-      if (cur === 'IDR') continue;                            // nominal IDR = rupiah
-      const per = nominal.get(l.account_id) || new Map();
-      per.set(cur, (per.get(cur) || 0) + Number(l.debit || 0) - Number(l.credit || 0));
-      nominal.set(l.account_id, per);
+      catatNominal(map, l.account_id,
+        l.currency_code || l.journals?.currency_code || 'IDR',
+        Number(l.debit || 0) - Number(l.credit || 0));
     }
     if (!data || data.length < PAGE_LINES) break;
   }
-  return nominal;
+  return map;
+}
+
+async function muatNominalValas(ids) {
+  const rows = await nominalValasRpc(ids);
+  if (!rows) return nominalValasRest(ids);
+  const map = new Map();
+  for (const r of rows) catatNominal(map, r.account_id, r.currency_code, Number(r.nominal || 0));
+  return map;
+}
+
+function nominalSubset(ids) {
+  const out = new Map();
+  for (const id of ids) {
+    const per = nominalCache.get(id);
+    if (per) out.set(id, per);
+  }
+  return out;
+}
+
+async function nativeNominalByAccount(accountIds) {
+  const ids = [...new Set((accountIds || []).filter(Boolean))];
+  if (!ids.length) return new Map();
+
+  // Tunggu pengambilan yang sedang berjalan (dipicu kartu lain di dashboard).
+  if (nominalLoading) { try { await nominalLoading; } catch (e) { /* diabaikan */ } }
+
+  const kurang = ids.filter(id => !nominalFetchedIds.has(id));
+  if (kurang.length) {
+    nominalLoading = (async () => {
+      const hasil = await muatNominalValas(kurang);
+      for (const [acc, per] of hasil) nominalCache.set(acc, per);
+      for (const id of kurang) nominalFetchedIds.add(id);
+    })();
+    try {
+      await nominalLoading;
+    } catch (e) {
+      console.warn('[nativeNominalByAccount] gagal memuat nominal valas:', e?.message || e);
+    } finally {
+      nominalLoading = null;
+    }
+  }
+  return nominalSubset(ids);
 }
 
 // Saldo minus akun plafon RK -> hutang bank (nilai positif).
@@ -123,18 +199,22 @@ export async function plafonRkHutang() {
   const accs = accRes.data || [];
   const accByCode = new Map(accs.map(a => [a.code, a]));
 
-  // 2. Saldo buku besar (selalu rupiah)
-  const { data, error } = await supabase
-    .from('v_account_balance')
-    .select('code, name, balance')
-    .in('code', PLAFON_RK_CODES);
-  if (error) throw error;
-
-  // 3. Hutang valas untuk akun yang plafonnya bukan IDR
+  // 3. Akun yang plafonnya bukan IDR (butuh nominal valas). Dihitung lebih
+  //    dulu supaya bisa diambil PARALEL dengan saldo buku besar (v11.181).
   const valasIds = accs
     .filter(a => String(a.plafon_rk_currency || 'IDR').trim().toUpperCase() !== 'IDR')
     .map(a => a.id);
-  const nominal = await nativeNominalByAccount(valasIds);
+
+  // 2. Saldo buku besar (selalu rupiah) + 3. hutang valas — paralel.
+  const [balRes, nominal] = await Promise.all([
+    supabase
+      .from('v_account_balance')
+      .select('code, name, balance')
+      .in('code', PLAFON_RK_CODES),
+    nativeNominalByAccount(valasIds)
+  ]);
+  const { data, error } = balRes;
+  if (error) throw error;
 
   const items = (data || []).map(r => {
     const saldo = Number(r.balance || 0);
@@ -175,24 +255,46 @@ export async function bankBalanceSummary() {
 
   const codes = accounts.map(a => a.code);
 
-  // 1. Saldo buku besar (selalu rupiah)
-  const { data: bal, error: balErr } = await supabase
-    .from('v_account_balance')
-    .select('code, balance')
-    .in('code', codes);
-  if (balErr) throw balErr;
-  const saldo = new Map((bal || []).map(r => [r.code, Number(r.balance || 0)]));
+  // v11.181 — kode 1-4 di bawah TIDAK saling bergantung, jadi diambil
+  // PARALEL: satu kali waktu tunggu jaringan, bukan empat. Dulu berurutan
+  // sehingga di HP terasa 4x lebih lama.
+  const [balRes, baRes, impRes, nominal] = await Promise.all([
+    // 1. Saldo buku besar (selalu rupiah)
+    supabase
+      .from('v_account_balance')
+      .select('code, balance')
+      .in('code', codes),
+    // 2. Nama & nomor rekening (opsional; kalau belum ada, pakai nama COA)
+    supabase
+      .from('bank_accounts')
+      .select('bank_name, account_no, is_active, sort_order, accounts!account_id(code)')
+      .order('is_active', { ascending: false })
+      .order('sort_order', { ascending: true }),
+    // 3. Mata uang rekening.
+    //    Prioritas 1: mata uang impor rekening koran paling baru.
+    //    Prioritas 2: valuta baris jurnal (v11.7: valuta per baris) — dipakai
+    //                 kalau rekening belum pernah punya impor rekening koran.
+    supabase
+      .from('bank_statement_imports')
+      .select('coa_code, currency_code, period_end')
+      .order('period_end', { ascending: false }),
+    // 4. Nominal asli (stok valas) per akun per valuta.
+    //    Diambil dari currency_code BARIS jurnal, bukan header jurnal, supaya
+    //    jurnal campuran (USD + IDR dalam satu jurnal) tetap terhitung benar.
+    //    Hanya baris NON-IDR yang diambil (baris IDR tidak perlu: nominalnya
+    //    sudah sama dengan rupiah buku besar). Lihat nativeNominalByAccount().
+    nativeNominalByAccount(accounts.map(a => a.id))
+  ]);
 
-  // 2. Nama & nomor rekening (opsional; kalau belum ada, pakai nama COA)
+  // 1. Saldo buku besar
+  if (balRes.error) throw balRes.error;
+  const saldo = new Map((balRes.data || []).map(r => [r.code, Number(r.balance || 0)]));
+
+  // 2. Nama & nomor rekening
   const rekening = new Map();     // code -> baris bank_accounts pertama
-  const { data: ba, error: baErr } = await supabase
-    .from('bank_accounts')
-    .select('bank_name, account_no, is_active, sort_order, accounts!account_id(code)')
-    .order('is_active', { ascending: false })
-    .order('sort_order', { ascending: true });
-  if (baErr) console.warn('[bankBalanceSummary] bank_accounts:', baErr.message);
+  if (baRes.error) console.warn('[bankBalanceSummary] bank_accounts:', baRes.error.message);
   else {
-    for (const r of (ba || [])) {
+    for (const r of (baRes.data || [])) {
       const c = r.accounts?.code;
       // satu COA bisa punya >1 baris rekening; ambil satu saja supaya
       // saldo tidak terhitung dobel
@@ -200,29 +302,17 @@ export async function bankBalanceSummary() {
     }
   }
 
-  // 3. Mata uang rekening.
-  //    Prioritas 1: mata uang impor rekening koran paling baru.
-  //    Prioritas 2: valuta baris jurnal (v11.7: valuta per baris) — dipakai
-  //                 kalau rekening belum pernah punya impor rekening koran.
+  // 3. Mata uang rekening
   const currency = new Map();
-  const { data: imp, error: impErr } = await supabase
-    .from('bank_statement_imports')
-    .select('coa_code, currency_code, period_end')
-    .order('period_end', { ascending: false });
-  if (impErr) console.warn('[bankBalanceSummary] bank_statement_imports:', impErr.message);
+  if (impRes.error) console.warn('[bankBalanceSummary] bank_statement_imports:', impRes.error.message);
   else {
-    for (const r of (imp || [])) {
+    for (const r of (impRes.data || [])) {
       if (!r.coa_code || currency.has(r.coa_code)) continue;
       currency.set(r.coa_code, String(r.currency_code || 'IDR').trim().toUpperCase());
     }
   }
 
-  // 4. Nominal asli (stok valas) per akun per valuta.
-  //    Diambil dari currency_code BARIS jurnal, bukan header jurnal, supaya
-  //    jurnal campuran (USD + IDR dalam satu jurnal) tetap terhitung benar.
-  //    Hanya baris NON-IDR yang diambil (baris IDR tidak perlu: nominalnya
-  //    sudah sama dengan rupiah buku besar). Lihat nativeNominalByAccount().
-  const nominal = await nativeNominalByAccount(accounts.map(a => a.id));
+  // 4. Nominal valas sudah diambil paralel di atas (variabel `nominal`).
 
   // Valuta dominan dari baris jurnal (nominal absolut terbesar, selain IDR).
   function lineCurrency(accountId) {

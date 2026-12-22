@@ -3,7 +3,7 @@ import './input-clear.js';
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess } from './access.js';
 import { preloadPermissions, hasPermission } from './permissions.js';
-import { dashboardBalances, bankBalanceSummary, plafonRkHutang, kasBalanceSummary } from './reports.js?v=11.133';
+import { dashboardBalances, bankBalanceSummary, plafonRkHutang, kasBalanceSummary } from './reports.js?v=11.181';
 import { supabase } from './supabase-client.js';
 
 // ============================================================
@@ -203,7 +203,7 @@ async function renderSalesDashboard(container) {
       <div style="font-size:12px;color:#666;margin-bottom:6px;">SO Approved</div>
       <div style="font-size:22px;font-weight:600;color:#059669;">${count('approved')}</div>
       <div style="font-size:12px;color:#666;margin-top:4px;">${fmt(sum('approved'))}</div>
-      ${hasUsd ? '<div style="font-size:11px;color:#a32e0d;margin-top:2px;">termasuk SO valas (nilai rupiah setara)</div>' : ''}
+      ${hasUsd ? '<div style="font-size:11px;color:#5a1010;margin-top:2px;">termasuk SO valas (nilai rupiah setara)</div>' : ''}
     </div>
     <div class="card">
       <div style="font-size:12px;color:#666;margin-bottom:6px;">SO Perlu Revisi (ditolak)</div>
@@ -289,9 +289,9 @@ async function renderPiutangCard() {
   const overdueColor = overdue > 0 ? '#b91c1c' : '#059669';
 
   return `
-    <div class="card" style="border-left:4px solid #e8481c;">
+    <div class="card" style="border-left:4px solid #8b1a1a;">
       <div style="font-size:12px;color:#666;margin-bottom:6px;">Piutang Dagang</div>
-      <div style="font-size:22px;font-weight:700;color:#e8481c;">${fmtShort(saldo)}</div>
+      <div style="font-size:22px;font-weight:700;color:#8b1a1a;">${fmtShort(saldo)}</div>
       <div style="font-size:11px;color:#6b7280;margin-top:6px;line-height:1.5;">
         ${countOpen} invoice terbuka · ${countPaid} lunas<br>
         Overdue: <strong style="color:${overdueColor};">${fmtShort(overdue)}</strong>
@@ -431,7 +431,7 @@ function plafonAlertHtml(items) {
 // ============================================================
 async function renderBankCard() {
   const bukaKartu = isi => `
-    <div class="card" style="border-left:4px solid #e8481c;grid-column:1/-1;">
+    <div class="card" style="border-left:4px solid #8b1a1a;grid-column:1/-1;">
       <div style="font-size:12px;color:#666;margin-bottom:6px;">Saldo Bank</div>
       ${isi}
     </div>`;
@@ -503,7 +503,7 @@ async function renderBankCard() {
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
       <div>
         <div style="font-size:11px;color:#6b7280;">Saldo bank (aset)</div>
-        <div style="font-size:26px;font-weight:700;color:${totalAset < 0 ? '#b91c1c' : '#e8481c'};">${fmtShort(totalAset)}</div>
+        <div style="font-size:26px;font-weight:700;color:${totalAset < 0 ? '#b91c1c' : '#8b1a1a'};">${fmtShort(totalAset)}</div>
       </div>
       <div style="font-size:11px;color:#6b7280;text-align:right;line-height:1.6;">
         ${items.length} rekening · saldo buku besar (Rp)<br>
@@ -529,7 +529,7 @@ async function renderBankCard() {
             <td colspan="${adaValas ? 4 : 3}" style="font-weight:600;">
               Saldo bersih${hutangRk > 0 ? ' (aset − hutang plafon RK)' : ''}
             </td>
-            <td style="text-align:right;font-weight:700;color:${totalNet < 0 ? '#b91c1c' : '#e8481c'};">${fmt(totalNet)}</td>
+            <td style="text-align:right;font-weight:700;color:${totalNet < 0 ? '#b91c1c' : '#8b1a1a'};">${fmt(totalNet)}</td>
           </tr>
         </tfoot>
       </table>
@@ -707,33 +707,49 @@ async function renderFinanceDashboard(container) {
 
   const cards = [];
 
-  if (await hasPermission('finance.cash.view')) {
-    // Kartu kas: Kas (1-1000) + Kas Gudang (1-1004) + total gabungannya.
-    // Kas ATM (1-1001) disembunyikan sementara (lihat reports.js).
-    cards.push(await renderKasCards(map.kas?.balance));
-  }
-  if (await hasPermission('finance.bank.view')) {
-    // Satu kartu untuk SEMUA rekening bank (BCA, CIMB IDR, CIMB USD, OCBC, ...)
-    const bankHtml = await renderBankCard();
-    if (bankHtml) cards.push(bankHtml);
-  }
-  if (await hasPermission('finance.piutang.view')) {
-    const piutangHtml = await renderPiutangCard();
+  // v11.181 — SEMUA kartu dimuat PARALEL.
+  // Dulu berurutan (kas -> bank -> piutang -> hutang bank -> hutang dagang):
+  // setiap kartu menunggu jaringan sendiri, sehingga di HP waktu tunggunya
+  // dijumlahkan (bisa belasan detik). Sekarang cukup satu kali tunggu
+  // selama permintaan paling lambat.
+  const [bolehKas, bolehBank, bolehPiutang, bolehHutang] = await Promise.all([
+    hasPermission('finance.cash.view'),
+    hasPermission('finance.bank.view'),
+    hasPermission('finance.piutang.view'),
+    hasPermission('finance.hutang.view')
+  ]);
+
+  // dashboard_mapping belum punya baris 'hutang_pihak3' di seed SQL-02, jadi
+  // kalau kosong ambil langsung akun 2-1110 (Hutang Pihak Ketiga).
+  const perluPihak3 = bolehHutang && map.hutang_pihak3?.balance == null;
+
+  const [kasHtml, bankHtml, piutangHtml, hutangBankHtml, hutangHtml, pihak3Saldo] =
+    await Promise.all([
+      // Kartu kas: Kas (1-1000) + Kas Gudang (1-1004) + total gabungannya.
+      // Kas ATM (1-1001) disembunyikan sementara (lihat reports.js).
+      bolehKas ? renderKasCards(map.kas?.balance) : null,
+      // Satu kartu untuk SEMUA rekening bank (BCA, CIMB IDR, CIMB USD, OCBC, ...)
+      bolehBank ? renderBankCard() : null,
+      bolehPiutang ? renderPiutangCard() : null,
+      // Hutang Bank = akun 2-1000 + saldo minus akun plafon rekening koran
+      // (1-1110 / 1-1120 / 1-1130). Saldo minus itu tidak dihitung sebagai aset
+      // di kartu Saldo Bank, jadi tidak ada angka dobel.
+      bolehHutang ? renderHutangBankCard(map.hutang_bank?.balance) : null,
+      // Hutang Dagang — konsolidasi (2-1100 IDR + 2-1101 USD + hutang_summary)
+      bolehHutang ? renderHutangCard() : null,
+      perluPihak3 ? saldoAkun('2-1110') : null
+    ]);
+
+  if (bolehKas) cards.push(kasHtml);
+  if (bolehBank && bankHtml) cards.push(bankHtml);
+  if (bolehPiutang) {
     if (piutangHtml) cards.push(piutangHtml);
     cards.push(card('Piutang Pihak Ketiga', map.piutang_pihak3?.balance));
   }
-  if (await hasPermission('finance.hutang.view')) {
-    // Hutang Bank = akun 2-1000 + saldo minus akun plafon rekening koran
-    // (1-1110 / 1-1120 / 1-1130). Saldo minus itu tidak dihitung sebagai aset
-    // di kartu Saldo Bank, jadi tidak ada angka dobel.
-    cards.push(await renderHutangBankCard(map.hutang_bank?.balance));
-    // Hutang Dagang — konsolidasi (2-1100 IDR + 2-1101 USD + hutang_summary)
-    const hutangHtml = await renderHutangCard();
+  if (bolehHutang) {
+    cards.push(hutangBankHtml);
     if (hutangHtml) cards.push(hutangHtml);
-    // dashboard_mapping belum punya baris 'hutang_pihak3' di seed SQL-02,
-    // jadi kalau kosong ambil langsung akun 2-1110 (Hutang Pihak Ketiga).
-    const pihak3 = map.hutang_pihak3?.balance ?? await saldoAkun('2-1110');
-    cards.push(card('Hutang Pihak Ketiga', pihak3));
+    cards.push(card('Hutang Pihak Ketiga', map.hutang_pihak3?.balance ?? pihak3Saldo));
   }
 
   container.innerHTML = cards.length
