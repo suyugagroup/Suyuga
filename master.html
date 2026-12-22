@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Master Data — Suyuga Accounting</title>
-  <link rel="stylesheet" href="./css/style.css?v=11.178">
+  <link rel="stylesheet" href="./css/style.css?v=11.180">
 </head>
 <body class="freeze-head">
   <div class="container">
@@ -190,7 +190,7 @@
           dan <b>satuan dasar terkunci</b> karena menentukan arti angka stok/HPP yang sudah tercatat.
           Stok &amp; HPP tidak bisa diubah dari halaman ini (lewat transaksi inventory).
         </p>
-        <div id="itemEditInfo" style="display:none;background:#fff1ec;color:#7c2208;border:1px solid #ffc4ae;border-radius:6px;padding:8px 10px;font-size:12px;margin-bottom:10px;"></div>
+        <div id="itemEditInfo" style="display:none;background:#fdf6f5;color:#450c0c;border:1px solid #efc7c2;border-radius:6px;padding:8px 10px;font-size:12px;margin-bottom:10px;"></div>
         <form id="form-item">
           <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(140px,1fr));">
             <div class="form-row"><label>SKU <span style="font-weight:400;color:#6b7280;">(otomatis)</span></label><input name="sku" placeholder="otomatis, mis. SKU-001" required title="Terisi otomatis dengan nomor terkecil yang belum dipakai. Boleh diubah manual."><select id="itemSkuPick" title="Pilih nomor SKU berikutnya dari daftar (mulai dari nomor terkecil yang kosong)." style="margin-top:4px;font-size:12px;"><option value="">— pilih next number —</option></select></div>
@@ -285,6 +285,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="./js/master.js?v=11.178"></script>
+  <script type="module" src="./js/master.js?v=11.179"></script>
 </body>
 </html>

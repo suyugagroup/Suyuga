@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sales Order — Suyuga Accounting</title>
-  <link rel="stylesheet" href="./css/style.css?v=11.178">
+  <link rel="stylesheet" href="./css/style.css?v=11.180">
 </head>
 <body>
   <div class="container">
@@ -380,9 +380,22 @@
       }
       .so-line-table .so-badge { margin-left: auto; }
       .so-line-table .line-remove { width: 34px; height: 34px; margin-left: auto; }
+
+      /* v11.180 — ukuran huruf di HP naik +-2px, mengikuti css/style.css.
+         Blok <style> halaman ini dimuat SETELAH style.css, jadi aturannya
+         harus ditulis ulang di sini supaya tidak tertimpa aturan lama. */
+      .so-line-table td { font-size: 15px; }
+      .so-line-table td > input,
+      .so-line-table td > select { font-size: 15px; }
+      .so-line-table .line-pack-hint { font-size: 12px; }
+      /* Aturan aslinya .so-line-table input.line-override-reason (12px) lebih
+         kuat daripada .so-line-table td > input, jadi harus ditimpa terpisah. */
+      .so-line-table input.line-override-reason { font-size: 14px; }
+      .so-line-table .so-badge { font-size: 13px; }
+      .so-line-table .line-remove { width: 40px; height: 40px; font-size: 16px; }
     }
   </style>
 
-  <script type="module" src="./js/sales-order-page.js?v=11.178"></script>
+  <script type="module" src="./js/sales-order-page.js?v=11.179"></script>
 </body>
 </html>
