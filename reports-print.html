@@ -30,8 +30,8 @@
       font-size: 13px;
       font-weight: 600;
     }
-    .btn-print { background: #e8481c; color: #fff; }
-    .btn-print:hover { background: #c93b12; }
+    .btn-print { background: #8b1a1a; color: #fff; }
+    .btn-print:hover { background: #741515; }
     .btn-close { background: #e5e7eb; color: #374151; }
     .btn-close:hover { background: #d1d5db; }
 
@@ -49,7 +49,7 @@
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
-      border-bottom: 3px solid #e8481c;
+      border-bottom: 3px solid #8b1a1a;
       padding-bottom: 10px;
       margin-bottom: 16px;
     }
@@ -58,7 +58,7 @@
     .company-name { font-size: 16px; font-weight: 700; color: #1a1a1a; margin-bottom: 3px; }
     .company-info { font-size: 10px; color: #4b5563; line-height: 1.5; }
     .company-right { text-align: right; flex-shrink: 0; }
-    .doc-title { font-size: 16px; font-weight: 700; color: #e8481c; margin-bottom: 3px; }
+    .doc-title { font-size: 16px; font-weight: 700; color: #8b1a1a; margin-bottom: 3px; }
     .doc-period { font-size: 11px; color: #4b5563; }
     .doc-date { font-size: 10px; color: #6b7280; margin-top: 2px; }
 
@@ -98,8 +98,8 @@
     .report-table tfoot td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
     .report-section-title {
-      background: #fff1ec;
-      color: #a32e0d;
+      background: #fdf6f5;
+      color: #5a1010;
       font-weight: 700;
       font-size: 11px;
       padding: 6px 8px;
@@ -112,8 +112,8 @@
     }
     .report-grandtotal td {
       font-weight: 700;
-      background: #ffdccf;
-      color: #a32e0d;
+      background: #f8e3e0;
+      color: #5a1010;
       font-size: 12px;
     }
 
@@ -187,7 +187,7 @@
     import {
       trialBalance, cashflow, agingPiutang, agingHutang,
       salesReport, labaRugi, neraca
-    } from './js/reports.js?v=11.133';
+    } from './js/reports.js?v=11.181';
     // v11.169 — format tanggal cetak: "18 Desember 2026" (js/date-format.js)
     import { fmtTglPanjang, fmtTglWaktu } from './js/date-format.js?v=11.175';
 
@@ -334,7 +334,7 @@
         </tr>`).join('');
 
       return `
-        <div style="font-size:12px;font-weight:700;color:#a32e0d;margin-bottom:6px;">Ringkasan Kas & Bank</div>
+        <div style="font-size:12px;font-weight:700;color:#5a1010;margin-bottom:6px;">Ringkasan Kas & Bank</div>
         <table class="report-table">
           <thead>
             <tr>
@@ -348,7 +348,7 @@
           <tbody>${summaryHtml || '<tr><td colspan="5" class="empty">Tidak ada data</td></tr>'}</tbody>
         </table>
 
-        <div style="font-size:12px;font-weight:700;color:#a32e0d;margin-top:14px;margin-bottom:6px;">Detail Mutasi</div>
+        <div style="font-size:12px;font-weight:700;color:#5a1010;margin-top:14px;margin-bottom:6px;">Detail Mutasi</div>
         <table class="report-table">
           <thead>
             <tr>
