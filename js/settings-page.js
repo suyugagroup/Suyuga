@@ -3,8 +3,10 @@ import './input-clear.js';
 import { requireAuth, logout, getCurrentRole, LOGIN_EMAIL_DOMAIN } from './auth.js';
 import { renderNav, requirePageAccess } from './access.js';
 import { SETTING_DEFS, getAllSettings, updateSetting } from './settings.js';
-import { listUsers, createUser, updateUser, deleteUser, resetUserPassword, AVAILABLE_ROLES } from './users.js';
-import { initPermissionsTab } from './permissions-page.js?v=11.166';
+import { listUsers, createUser, updateUser, deleteUser, resetUserPassword, setUserBranch, AVAILABLE_ROLES } from './users.js?v=11.184';
+// v11.183 — daftar cabang (SQL/suyuga-18-adm-cabang.sql)
+import { listBranches } from './branches.js?v=11.183';
+import { initPermissionsTab } from './permissions-page.js?v=11.184';
 import { listLockedPeriods, lockPeriod, unlockPeriod, checkPeriodLocked } from './periods.js';
 import { getCompanyProfile, updateCompanyProfile } from './company.js';
 import {
@@ -151,7 +153,7 @@ function renderAuditRow(r) {
     <tr>
       <td style="white-space:nowrap;font-size:12px;">${esc(ts)}</td>
       <td style="font-size:13px;">${esc(userName)}</td>
-      <td><code style="font-size:12px;background:#fff1ec;padding:2px 6px;border-radius:4px;">${esc(r.action)}</code></td>
+      <td><code style="font-size:12px;background:#fdf6f5;padding:2px 6px;border-radius:4px;">${esc(r.action)}</code></td>
       <td style="font-size:13px;">${esc(r.entity)}</td>
       <td class="num">${esc(entityId)}</td>
       <td style="font-size:12px;">
@@ -348,11 +350,44 @@ async function onSaveSettings(e) {
 // ============================================================
 // TAB USER
 // ============================================================
+// v11.183 — daftar cabang untuk pilihan cabang user (SQL/suyuga-18).
+// Kalau tabel branches belum ada (SQL belum dijalankan) daftar dibiarkan
+// kosong + toast ringan, supaya tab User tetap berfungsi seperti sebelumnya.
+let branchOptions = [];
+let branchLoaded = false;
+
+async function loadBranches() {
+  try {
+    branchOptions = await listBranches({ activeOnly: true });
+  } catch (err) {
+    console.warn('[settings] listBranches:', err.message || err);
+    branchOptions = [];
+  }
+  branchLoaded = true;
+
+  const opts = ['<option value="">— tanpa cabang —</option>']
+    .concat(branchOptions.map(b =>
+      `<option value="${b.id}">${esc(b.name)}${b.code ? ` (${esc(b.code)})` : ''}</option>`))
+    .join('');
+
+  const baru = document.getElementById('newUserBranch');
+  if (baru) baru.innerHTML = opts;
+  const edit = document.getElementById('editUserBranch');
+  if (edit) edit.innerHTML = opts;
+}
+
+function branchNameById(id) {
+  if (id == null || id === '') return '';
+  const b = branchOptions.find(x => String(x.id) === String(id));
+  return b ? b.name : '';
+}
+
 async function renderUsers() {
   const tbody = document.getElementById('tbody-users');
   if (!tbody) return;
-  tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#9ca3af;">Memuat...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#9ca3af;">Memuat...</td></tr>';
   try {
+    if (!branchLoaded) await loadBranches();
     const users = await listUsers();
     tbody.innerHTML = users.map(u => {
       const canEdit = currentRole === 'superadmin'
@@ -368,6 +403,11 @@ async function renderUsers() {
           </td>
           <td data-label="Nama">${esc(u.full_name || '—')}</td>
           <td data-label="Role">${esc(u.role || '—')}</td>
+          <td data-label="Cabang">${u.branch_id
+            ? esc(branchNameById(u.branch_id) || `#${u.branch_id}`)
+            : (u.role === 'adm_cabang'
+                ? '<span style="color:#b91c1c;font-size:12px;">belum diset</span>'
+                : '<span style="color:#9ca3af;">—</span>')}</td>
           <td data-label="Status">
             ${u.is_active
               ? '<span style="color:#059669;font-weight:600;">Aktif</span>'
@@ -391,7 +431,7 @@ async function renderUsers() {
                           data-del-user="${u.id}" data-email="${esc(u.email)}">Hapus</button>` : ''}
           </td>
         </tr>`;
-    }).join('') || '<tr><td colspan="7" style="text-align:center;color:#9ca3af;">Belum ada user</td></tr>';
+    }).join('') || '<tr><td colspan="8" style="text-align:center;color:#9ca3af;">Belum ada user</td></tr>';
 
     tbody.querySelectorAll('[data-edit-user]').forEach(btn => {
       btn.addEventListener('click', () => startEditUser(btn.dataset.editUser));
@@ -429,7 +469,7 @@ async function renderUsers() {
       });
     });
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="7" style="color:#b91c1c;">${esc(err.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="color:#b91c1c;">${esc(err.message)}</td></tr>`;
   }
 }
 
@@ -496,6 +536,13 @@ async function startEditUser(id) {
       .map(r => `<option value="${r.value}" ${r.value === u.role ? 'selected' : ''}>${r.label}</option>`)
       .join('');
 
+    // v11.183 — cabang user (SQL/suyuga-18). Disimpan juga nilai lama di
+    // dataset supaya simpan hanya memanggil RPC bila pilihan berubah.
+    if (!branchLoaded) await loadBranches();
+    const branchSel = document.getElementById('editUserBranch');
+    if (branchSel) branchSel.value = u.branch_id == null ? '' : String(u.branch_id);
+    f.dataset.branchId = u.branch_id == null ? '' : String(u.branch_id);
+
     document.getElementById('card-edit-user').style.display = 'block';
     f.scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (err) {
@@ -514,11 +561,22 @@ async function onSubmitEditUser(e) {
     const userId = f.dataset.userId;
     if (!userId) throw new Error('User tidak dipilih');
 
+    // v11.183 — cabang user. adm_cabang WAJIB punya cabang, jadi validasi
+    // dulu sebelum updateUser supaya role tidak tersimpan setengah jalan.
+    const branchBaru = document.getElementById('editUserBranch')?.value || '';
+    if (f.role.value === 'adm_cabang' && !branchBaru) {
+      throw new Error('Role Admin Cabang wajib punya cabang — pilih cabangnya lalu simpan lagi');
+    }
+
     await updateUser(userId, {
       full_name: f.full_name.value.trim(),
       role: f.role.value,
       is_active: f.is_active.value === 'true'
     });
+
+    if (branchBaru !== (f.dataset.branchId || '')) {
+      await setUserBranch(userId, branchBaru || null);
+    }
 
     toast('✓ User diperbarui. Perubahan role berlaku setelah user login ulang.');
     cancelEditUser();
@@ -535,6 +593,7 @@ function cancelEditUser() {
   const f = document.getElementById('form-edit-user');
   f.reset();
   delete f.dataset.userId;
+  delete f.dataset.branchId;
   document.getElementById('card-edit-user').style.display = 'none';
 }
 
@@ -555,6 +614,12 @@ async function onCreateUser(e) {
       throw new Error('Password awal minimal 10 karakter, atau kosongkan agar dibuat otomatis');
     }
 
+    // v11.183 — cabang user (SQL/suyuga-18). adm_cabang WAJIB punya cabang.
+    const branchBaru = document.getElementById('newUserBranch')?.value || '';
+    if (f.role.value === 'adm_cabang' && !branchBaru) {
+      throw new Error('Role Admin Cabang wajib punya cabang — pilih cabangnya dulu');
+    }
+
     const res = await createUser({
       username,
       password: rawPw,
@@ -562,6 +627,16 @@ async function onCreateUser(e) {
       role: f.role.value,
       must_change_password: true
     });
+
+    // User sudah dibuat; set cabangnya bila dipilih. Kalau gagal, user tetap
+    // ada dan admin bisa mengisi cabang lewat tombol Edit.
+    if (branchBaru && res.user_id) {
+      try {
+        await setUserBranch(res.user_id, branchBaru);
+      } catch (errBranch) {
+        toast('User dibuat, tapi cabang gagal diset: ' + (errBranch.message || errBranch), true);
+      }
+    }
 
     if (res.temp_password) {
       // Tampilkan SEKALI — admin wajib mencatat lalu menutup kotak
@@ -594,9 +669,9 @@ async function renderSalesPartners() {
   if (!wrap) return;
   wrap.innerHTML = '<div style="color:#9ca3af;font-size:13px;">Memuat...</div>';
   try {
-    const { data: salesUsers, error: sErr } = await supabase
-      .from('profiles').select('id, email, full_name, role').eq('role', 'sales');
-    if (sErr) throw sErr;
+    // v11.184 — daftar sales diambil lewat listUsers() (RPC admin_list_users,
+    // SQL/suyuga-20) supaya tidak bergantung pada RLS profiles / klaim JWT sesi.
+    const salesUsers = (await listUsers()).filter(u => u.role === 'sales');
 
     // v11.77 — partner type 'both' juga customer, jadi harus bisa dipasangkan
     // ke user sales (kalau tidak, sales tidak bisa membuat SO untuk pelanggan both)

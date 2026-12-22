@@ -15,29 +15,61 @@ const USER_COLS_BASE = 'id, email, full_name, role, is_active, created_at';
 const USER_COLS_V1181 =
   'id, email, username, full_name, role, is_active, created_at, ' +
   'must_change_password, last_login_at, password_changed_at, temp_password_issued_at';
+// v11.182 — kolom branch_id (SQL/suyuga-18-adm-cabang.sql)
+const USER_COLS_V1182 = USER_COLS_V1181 + ', branch_id';
+
+// Daftar kolom dicoba berurutan: yang terbaru dulu, lalu turun bila kolom
+// (atau tabel) belum ada karena SQL-nya belum dijalankan di DB.
+const USER_COL_SETS = [USER_COLS_V1182, USER_COLS_V1181, USER_COLS_BASE];
+
+// v11.184 — bentuk seragam untuk tiap baris user, apa pun sumbernya
+// (RPC admin_list_users atau SELECT langsung).
+function normalizeUserRows(rows) {
+  return (rows || []).map(u => ({
+    ...u,
+    username: u.username || String(u.email || '').split('@')[0],
+    must_change_password: !!u.must_change_password,
+    branch_id: u.branch_id ?? null
+  }));
+}
 
 export async function listUsers() {
-  let { data, error } = await supabase
-    .from('profiles')
-    .select(USER_COLS_V1181)
-    .order('created_at', { ascending: false });
+  // v11.184 — JALUR UTAMA: RPC admin_list_users (SQL/suyuga-20).
+  // Fungsi SECURITY DEFINER ini memeriksa profiles.role pemanggil lalu
+  // mengembalikan SELURUH profil, jadi daftar user TIDAK bergantung pada
+  // policy RLS profiles maupun klaim app_metadata di JWT sesi (access token
+  // lama di browser tidak berubah saat database diperbaiki).
+  const rpc = await supabase.rpc('admin_list_users');
+  if (!rpc.error) return normalizeUserRows(rpc.data);
+  const rpcBelumAda = rpc.error.code === 'PGRST202'
+    || /could not find the function/i.test(rpc.error.message || '');
+  // Error lain (mis. "Hanya admin/superadmin ...") diteruskan apa adanya
+  // supaya pesannya tampil di tabel, bukan diam-diam jadi daftar 1 baris.
+  if (!rpcBelumAda) throw rpc.error;
 
-  // Kolom v11.81 belum ada (SQL belum dieksekusi) -> pakai daftar lama
-  if (error && (error.code === '42703' || /column .* does not exist/i.test(error.message || ''))) {
-    const fallback = await supabase
+  // RPC belum ada (SQL/suyuga-20 belum dijalankan) -> SELECT seperti semula
+  let data = null;
+  let error = null;
+  let dipakai = USER_COLS_BASE;
+
+  for (const cols of USER_COL_SETS) {
+    const res = await supabase
       .from('profiles')
-      .select(USER_COLS_BASE)
+      .select(cols)
       .order('created_at', { ascending: false });
-    if (fallback.error) throw fallback.error;
-    data = fallback.data.map(u => ({
-      ...u,
-      username: String(u.email || '').split('@')[0],
-      must_change_password: false
-    }));
-    error = null;
+    if (!res.error) { data = res.data; error = null; dipakai = cols; break; }
+    const belumAdaKolom = res.error.code === '42703'
+      || /column .* does not exist/i.test(res.error.message || '');
+    if (!belumAdaKolom) { error = res.error; data = null; break; }
+    error = res.error;
   }
   if (error) throw error;
-  return data || [];
+
+  // Kolom dari daftar lama belum lengkap -> lengkapi bentuknya
+  if (dipakai === USER_COLS_BASE) {
+    data = (data || []).map(u => ({ ...u, must_change_password: false }));
+  }
+  return normalizeUserRows(data);
 }
 
 // Direktori ringan id -> label, dipakai untuk menampilkan "siapa yang input"
@@ -155,6 +187,26 @@ export async function deleteUser(userId) {
   if (error) throw error;
 }
 
+/**
+ * Admin menetapkan / melepas cabang seorang user (RPC admin_set_user_branch,
+ * SQL/suyuga-18-adm-cabang.sql). adm_cabang WAJIB punya cabang; sales boleh
+ * punya supaya sales order-nya otomatis masuk cabang tersebut.
+ * @param {string} userId    uuid profil target
+ * @param {number|null} branchId  id cabang, null = lepas cabang
+ */
+export async function setUserBranch(userId, branchId) {
+  const { error } = await supabase.rpc('admin_set_user_branch', {
+    p_user_id: userId,
+    p_branch_id: branchId === '' || branchId == null ? null : Number(branchId)
+  });
+  if (error) {
+    if (error.code === 'PGRST202' || /could not find the function/i.test(error.message || '')) {
+      throw new Error('Fitur cabang belum aktif di server (SQL suyuga-18 belum dijalankan).');
+    }
+    throw error;
+  }
+}
+
 // Daftar role yang bisa dipilih saat buat/edit user
 export const AVAILABLE_ROLES = [
   { value: 'viewer',     label: 'Viewer (read-only)' },
@@ -163,6 +215,8 @@ export const AVAILABLE_ROLES = [
   { value: 'gudang',     label: 'Gudang' },
   { value: 'finance',    label: 'Finance' },
   { value: 'supervisor', label: 'Supervisor' },
+  // v11.182 — admin cabang: hanya melihat/menjurnal cabangnya sendiri
+  { value: 'adm_cabang', label: 'Admin Cabang' },
   { value: 'admin',      label: 'Admin' },
   { value: 'superadmin', label: 'Superadmin' }
 ];

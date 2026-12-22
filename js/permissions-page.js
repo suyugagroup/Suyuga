@@ -3,7 +3,7 @@ import {
   listPermissions, listRolePermissions, setRolePermission,
   listUserPermissions, setUserPermission
 } from './permissions.js';
-import { listUsers } from './users.js';
+import { listUsers } from './users.js?v=11.184';
 import { getCurrentRole } from './auth.js';
 
 function toast(msg, isError = false) {
@@ -18,7 +18,8 @@ function esc(s) {
   }[c]));
 }
 
-const ROLES = ['viewer','sales','kasir','gudang','finance','supervisor','admin','superadmin'];
+// v11.182 — tambah adm_cabang (admin cabang)
+const ROLES = ['viewer','sales','kasir','gudang','finance','supervisor','adm_cabang','admin','superadmin'];
 
 // ============================================================
 // KUNCI "ADMIN ONLY" — samakan dengan fungsi public.is_admin_only_permission()
@@ -56,6 +57,13 @@ const SUPERVISOR_SO_PERMS = new Set([
   'sales.order.edit', 'sales.order.cancel'
 ]);
 const SALES_SO_PERMS = new Set(['sales.order.edit']);
+// v11.182 — pengecualian untuk admin cabang (adm_cabang): alur Sales Order
+// cabangnya sendiri. Sama dengan SQL/suyuga-18-adm-cabang.sql
+// (public.trg_admin_only_permission_guard). Batas "cabang sendiri" ditegakkan
+// di RPC edit_sales_order() / cancel_sales_order().
+const ADM_CABANG_SO_PERMS = new Set([
+  'sales.order.edit', 'sales.order.cancel', 'sales.order.display_name_custom'
+]);
 
 // v11.166 — izin untuk fitur yang SUDAH DIHENTIKAN ("nama lain di dokumen
 // penjualan": alias di SO & Edit Nama di DO). Barisnya di tabel `permissions`
@@ -67,7 +75,8 @@ const RETIRED_PERMS = new Set([
 const isLockedForRole = (role, key) =>
   ADMIN_ONLY_PERMS.has(key) && !ADMIN_ROLES.includes(role) &&
   !(role === 'supervisor' && SUPERVISOR_SO_PERMS.has(key)) &&
-  !(role === 'sales' && SALES_SO_PERMS.has(key));
+  !(role === 'sales' && SALES_SO_PERMS.has(key)) &&
+  !(role === 'adm_cabang' && ADM_CABANG_SO_PERMS.has(key));
 
 let permissions = [];
 let rolePermMap = {};   // { 'role|perm': true }
