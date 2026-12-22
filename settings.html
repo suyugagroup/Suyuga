@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pengaturan — Suyuga Accounting</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>⚙️</text></svg>">
-  <link rel="stylesheet" href="./css/style.css?v=11.180">
+  <link rel="stylesheet" href="./css/style.css?v=11.184">
 </head>
 <body class="freeze-head">
   <div class="container">
@@ -68,6 +68,11 @@
               <label>Role</label>
               <select name="role" id="newUserRole" required></select>
             </div>
+            <!-- v11.183 — cabang user (wajib untuk role Admin Cabang) -->
+            <div class="form-row">
+              <label>Cabang <span style="color:#9ca3af;font-weight:400;">(untuk Admin Cabang)</span></label>
+              <select name="branch_id" id="newUserBranch"></select>
+            </div>
           </div>
           <div style="font-size:12px;color:#6b7280;margin-bottom:8px;">
             Email login otomatis: <code id="emailPreview">username@suyuga.local</code><br>
@@ -117,6 +122,11 @@
               <label>Role</label>
               <select name="role" id="editUserRole" required></select>
             </div>
+            <!-- v11.183 — cabang user (wajib untuk role Admin Cabang) -->
+            <div class="form-row">
+              <label>Cabang <span style="color:#9ca3af;font-weight:400;">(untuk Admin Cabang)</span></label>
+              <select name="branch_id" id="editUserBranch"></select>
+            </div>
             <div class="form-row">
               <label>Status</label>
               <select name="is_active" required>
@@ -141,6 +151,7 @@
                 <th>Username</th>
                 <th>Nama</th>
                 <th>Role</th>
+                <th>Cabang</th>
                 <th>Status</th>
                 <th>Password</th>
                 <th>Login Terakhir</th>
@@ -431,6 +442,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="./js/settings-page.js?v=11.179"></script>
+  <script type="module" src="./js/settings-page.js?v=11.184"></script>
 </body>
 </html>

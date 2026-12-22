@@ -80,21 +80,21 @@
     .note.ok { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
     .note.error { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
 
-    /* v11.180 — teks lebih besar di layar HP (<=640px), sama seperti
-       css/style.css. Halaman ini tidak memuat style.css, jadi diatur di sini. */
+    /* v11.184 — TEKS LEBIH BESAR DI LAYAR HP (permintaan pemilik).
+       Halaman login berdiri sendiri (tidak memakai css/style.css), jadi
+       ukuran teksnya diatur di sini. Hanya media screen. */
     @media screen and (max-width: 640px) {
-      .card { padding: 26px 20px; }
+      .card { padding: 22px 18px; }
       h1 { font-size: 24px; }
       p.sub { font-size: 15px; }
       label { font-size: 15px; }
-      input { font-size: 17px; padding: 13px; }
-      button { font-size: 17px; }
-      .error { font-size: 15px; }
+      input { font-size: 16px; padding: 13px 12px; }
+      button { font-size: 16px; padding: 13px; }
+      .error, .note { font-size: 15px; }
       .hint { font-size: 14px; }
       .link-btn { font-size: 14px; }
       .modal-card h2 { font-size: 20px; }
       .modal-card p.sub2 { font-size: 14px; }
-      .note { font-size: 15px; }
     }
   </style>
 </head>
@@ -109,7 +109,9 @@
       <label for="email">Username</label>
       <input type="text" id="email" autocomplete="username" required
              placeholder="mis. admin atau nama@domain.com">
-      <div class="hint">Cukup ketik username. Domain internal otomatis ditambahkan.</div>
+      <div class="hint">Cukup ketik username (domain internal <b>@suyuga.local</b> ditambahkan
+        otomatis). Kalau akun Anda memakai alamat email lain (mis. Gmail), ketik alamat
+        email LENGKAPNYA.</div>
 
       <label for="password">Password</label>
       <input type="password" id="password" autocomplete="current-password" required
@@ -217,7 +219,17 @@
         }
         window.location.replace('./dashboard.html');
       } catch (err) {
-        showError(err?.message || 'Gagal login. Coba lagi.');
+        // v11.184 — Bantuan pesan: akun superadmin memakai ALAMAT GMAIL LENGKAP
+        // sebagai username (SQL suyuga-03-superadmin-email.sql). Kalau yang
+        // diketik tanpa '@', js/auth.js menambahkan '@suyuga.local' sehingga
+        // akun tidak ketemu. Ingatkan agar mengetik alamat email lengkap.
+        let pesan = err?.message || 'Gagal login. Coba lagi.';
+        const ketik = emailEl.value.trim();
+        if (ketik && !ketik.includes('@') && pesan === 'Username atau password salah.') {
+          pesan += ' Kalau akun Anda memakai alamat email (mis. nama@gmail.com), ketik'
+                 + ' alamat email lengkapnya — bukan username saja.';
+        }
+        showError(pesan);
         resetBtn();
       }
     });
