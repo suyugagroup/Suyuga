@@ -73,6 +73,82 @@ export function resetPageAccessCache() {
 }
 
 // ============================================================
+// CABANG USER (v11.183) — SQL/suyuga-18-adm-cabang.sql
+// ------------------------------------------------------------
+// Halaman yang perlu menampilkan nama cabang pemakai (mis. label di atas
+// daftar Sales Order / Piutang) memanggil getMyBranch(). Hasilnya di-cache
+// supaya tidak query berulang. Kalau kolom profiles.branch_id atau tabel
+// branches belum ada (SQL belum dijalankan) fungsi ini mengembalikan null
+// tanpa melempar error — halaman tetap berjalan seperti sebelumnya.
+// ============================================================
+let myBranchCache = null;
+let myBranchLoading = null;
+
+export async function getMyBranch() {
+  if (myBranchCache) return myBranchCache;
+  if (myBranchLoading) return myBranchLoading;
+
+  myBranchLoading = (async () => {
+    try {
+      const { data: sess } = await supabase.auth.getUser();
+      const uid = sess?.user?.id;
+      if (!uid) return null;
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('branch_id, branches(id, code, name)')
+        .eq('id', uid)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data || data.branch_id == null) return null;
+      const b = data.branches || {};
+      myBranchCache = {
+        id: data.branch_id,
+        code: b.code || '',
+        name: b.name || ''
+      };
+      return myBranchCache;
+    } catch (e) {
+      console.warn('[access] getMyBranch:', e?.message || e);
+      return null;
+    } finally {
+      myBranchLoading = null;
+    }
+  })();
+
+  return myBranchLoading;
+}
+
+// Escape HTML kecil (access.js tidak mengimpor util halaman).
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/**
+ * v11.183 — tampilkan nama cabang pemakai pada elemen catatan halaman
+ * (mis. #branchNote di sales-order.html / piutang.html / journal.html).
+ * Hanya untuk role 'adm_cabang'; role lain elemen dibiarkan tersembunyi.
+ * @returns {Promise<{id:number,code:string,name:string}|null>}
+ */
+export async function tampilCatatanCabang(elId, role = null) {
+  const el = document.getElementById(elId);
+  if (!el) return null;
+  const r = role || await getCurrentRole();
+  if (String(r || '').toLowerCase() !== 'adm_cabang') return null;
+
+  const b = await getMyBranch();
+  if (!b || !b.name) {
+    el.textContent = 'Akun Admin Cabang ini belum punya cabang — minta admin mengisinya di Pengaturan → User.';
+    el.style.display = 'block';
+    return null;
+  }
+  el.innerHTML = `Cabang Anda: <b>${escHtml(b.name)}</b>. ` +
+    'Data yang tampil di halaman ini hanya milik cabang tersebut.';
+  el.style.display = 'block';
+  return b;
+}
+
+// ============================================================
 // GUARD HALAMAN
 // ============================================================
 export async function requirePageAccess(pageName) {

@@ -3,7 +3,11 @@ import './input-clear.js';
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess } from './access.js';
 import { preloadPermissions, hasPermission } from './permissions.js';
-import { dashboardBalances, bankBalanceSummary, plafonRkHutang, kasBalanceSummary } from './reports.js?v=11.181';
+import { dashboardBalances, bankBalanceSummary, plafonRkHutang, kasBalanceSummary, kasGroupedSummary } from './reports.js?v=11.183';
+// v11.182 — dashboard khusus role adm_cabang (SQL/suyuga-18-adm-cabang.sql)
+import { cabangDashboard } from './branches.js?v=11.183';
+// v11.182 — format tanggal tampilan (js/date-format.js)
+import { fmtTgl } from './date-format.js?v=11.175';
 import { supabase } from './supabase-client.js';
 
 // ============================================================
@@ -71,10 +75,11 @@ function toast(msg, isError = false) {
     const cards = document.getElementById('cards');
     cards.innerHTML = '<div style="color:#9ca3af;font-size:13px;">Memuat...</div>';
 
-    if (role === 'gudang')       await renderGudangDashboard(cards);
-    else if (role === 'sales')   await renderSalesDashboard(cards);
-    else if (role === 'kasir')   await renderKasirDashboard(cards);
-    else                         await renderFinanceDashboard(cards);
+    if (role === 'gudang')            await renderGudangDashboard(cards);
+    else if (role === 'sales')        await renderSalesDashboard(cards);
+    else if (role === 'kasir')        await renderKasirDashboard(cards);
+    else if (role === 'adm_cabang')   await renderCabangDashboard(cards);
+    else                              await renderFinanceDashboard(cards);
   } catch (err) {
     console.error('[dashboard init] error:', err);
     document.getElementById('cards').innerHTML = `
@@ -216,9 +221,12 @@ async function renderSalesDashboard(container) {
 // KASIR
 // ============================================================
 async function renderKasirDashboard(container) {
-  // Kas tunai di tangan (1-1000) + Kas Gudang (1-1004).
-  // Sejak v11.104 kartu "Kas ATM" (1-1001) tidak ditampilkan sementara
-  // (menunggu konfirmasi buku kas ATM) — lihat reports.js KAS_COA_CODES.
+  // Kas tunai di tangan (1-1000) + Kas Kecil (1-1003) — lihat reports.js
+  // KAS_COA_CODES. Sejak v11.182 akun "Kas Depo <cabang>" (1-1004/1-1005/
+  // 1-1006) TIDAK lagi dianggap kas gudang pusat; akun itu tampil di
+  // dashboard finance sebagai kelompok KAS CABANG.
+  // Kartu "Kas ATM" (1-1001) tidak ditampilkan sementara (menunggu
+  // konfirmasi buku kas ATM).
   // Dibaca lewat helper data layer; kalau gagal, jatuh ke 1-1000 seperti lama.
   let kasItems = [];
   try {
@@ -234,10 +242,10 @@ async function renderKasirDashboard(container) {
     if (kas) kasItems = [{ code: kas.code, name: kas.name, balance: Number(kas.balance || 0) }];
   }
 
-  const kasRow      = code => kasItems.find(i => i.code === code);
-  const saldoKas    = Number(kasRow('1-1000')?.balance || 0);
-  const gudang      = kasRow('1-1004');
-  const saldoGudang = Number(gudang?.balance || 0);
+  const kasRow   = code => kasItems.find(i => i.code === code);
+  const saldoKas = Number(kasRow('1-1000')?.balance || 0);
+  // Akun kas lain di kelompok KAS (mis. 1-1003 Kas Kecil) -> kartu tambahan
+  const kasLain  = kasItems.filter(i => i.code !== '1-1000');
 
   const today = new Date().toISOString().slice(0, 10);
   const { data: { session } } = await supabase.auth.getSession();
@@ -257,11 +265,11 @@ async function renderKasirDashboard(container) {
       <div style="font-size:12px;color:#666;margin-bottom:6px;">Saldo Kas Fisik</div>
       <div style="font-size:22px;font-weight:600;">${fmt(saldoKas)}</div>
     </div>
-    ${gudang ? `
+    ${kasLain.map(k => `
     <div class="card">
-      <div style="font-size:12px;color:#666;margin-bottom:6px;">Saldo Kas Gudang</div>
-      <div style="font-size:22px;font-weight:600;">${fmt(saldoGudang)}</div>
-    </div>` : ''}
+      <div style="font-size:12px;color:#666;margin-bottom:6px;">Saldo ${esc(k.name || 'Kas')}</div>
+      <div style="font-size:22px;font-weight:600;">${fmt(k.balance)}</div>
+    </div>`).join('')}
     <div class="card">
       <div style="font-size:12px;color:#666;margin-bottom:6px;">Transaksi Tunai Hari Ini</div>
       <div style="font-size:22px;font-weight:600;">${cashList.length}</div>
@@ -542,16 +550,17 @@ async function renderBankCard() {
 }
 
 // ============================================================
-// SALDO KAS CARD — Kas tunai (1-1000) + Kas Gudang (1-1004)
+// SALDO KAS CARD — dikelompokkan KAS / KAS LOGISTIK / KAS CABANG (v11.182)
 // ------------------------------------------------------------
-// Sebelumnya kartu ini hanya 1 angka dari dashboard_mapping 'kas' -> 1-1000,
-// sehingga saldo akun 1-1001 "Kas ATM" (dibuat SQL-v11.29 untuk buku kas ATM
-// 2020-2026) tidak pernah muncul di dashboard.
-// Sejak v11.104 (06-12-2026) susunannya: satu kartu per akun kas yang
-// ditampilkan di KAS_COA_CODES (kini "Saldo Kas" 1-1000 + "Saldo Kas Gudang"
-// 1-1004), total gabungan di kartu terakhir, dan catatan kecil untuk akun
-// yang sedang disembunyikan (KAS_HIDDEN_COA_CODES = 1-1001 Kas ATM).
-// Nama akun bisa diklik -> Buku Besar akun tsb (reports.html?tab=bb).
+// Sebelumnya kartu ini hanya 1 angka dari dashboard_mapping 'kas' -> 1-1000.
+// v11.104 menampilkan 1-1000 + 1-1004 (Kas Gudang). Sejak v11.182 pemilik
+// meminta kartu kas DIBAGI tiga kelompok (lihat reports.js kasGroupedSummary):
+//   KAS          : Kas Besar (1-1000) + Kas Kecil (1-1003)
+//   KAS LOGISTIK : Kas Logistik (1-1007)
+//   KAS CABANG   : satu kartu per cabang aktif (akun "Kas Depo <cabang>")
+// Tiap kelompok punya baris judul + subtotal. Nama akun bisa diklik -> Buku
+// Besar akun tsb (reports.html?tab=bb). Akun 1-1001 Kas ATM tetap
+// disembunyikan (catatan kecil di baris total).
 // Saldo tetap rupiah buku besar (debit_base/credit_base), konsisten dengan
 // laporan & Trial Balance. Akun yang belum ada di COA tidak ditampilkan.
 // ============================================================
@@ -570,48 +579,250 @@ function kasCardHtml({ code, name, balance }, label, footer = '') {
     </div>`;
 }
 
-// Judul kartu per kode akun. Kode yang tidak ada di sini memakai "Saldo Kas".
+// Kartu satu cabang (kelompok KAS CABANG) — saldo Kas Depo + info cabang.
+function kasCabangCardHtml(it) {
+  const ledgerUrl = `./reports.html?tab=bb&akun=${encodeURIComponent(it.code)}`;
+  const warna = it.balance < 0 ? '#b91c1c' : '#059669';
+  const info = [];
+  if (it.so_open) info.push(`SO terbuka: <strong>${Number(it.so_open).toLocaleString('id-ID')}</strong>`);
+  if (it.piutang_idr) info.push(`Piutang: <strong>${fmtShort(it.piutang_idr)}</strong>`);
+  return `
+    <div class="card" style="border-left:4px solid #059669;">
+      <div style="font-size:12px;color:#666;margin-bottom:6px;">Kas Cabang ${esc(it.branch || '')}</div>
+      <div style="font-size:22px;font-weight:700;color:${warna};">${fmtShort(it.balance)}</div>
+      <div style="font-size:11px;color:#6b7280;margin-top:6px;line-height:1.5;">
+        <a href="${ledgerUrl}" title="Buka Buku Besar ${esc(it.code)}" style="color:#374151;text-decoration:none;border-bottom:1px dotted #9ca3af;">${esc(it.name || 'Kas Depo')}</a>
+        <span style="color:#9ca3af;">· akun ${esc(it.code)}</span>
+        ${info.length ? `<br>${info.join(' · ')}` : ''}
+      </div>
+    </div>`;
+}
+
+// Baris judul kelompok kartu (memenuhi seluruh lebar grid).
+function kasGroupTitleHtml(label, total) {
+  return `
+    <div style="grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;
+                font-size:11px;font-weight:700;letter-spacing:.6px;color:#374151;
+                text-transform:uppercase;border-bottom:1px solid #e5e7eb;
+                padding:2px 2px 4px;margin-top:6px;">
+      <span>${esc(label)}</span>
+      <span style="color:#6b7280;font-weight:600;letter-spacing:0;text-transform:none;">${fmtShort(total)}</span>
+    </div>`;
+}
+
+// Judul kartu per kode akun pada kelompok KAS / KAS LOGISTIK.
 const KAS_LABELS = {
-  '1-1000': 'Saldo Kas',
-  '1-1004': 'Saldo Kas Gudang'
+  '1-1000': 'Kas Besar',
+  '1-1003': 'Kas Kecil',
+  '1-1007': 'Kas Logistik'
 };
 
-async function renderKasCards(saldoMapping) {
+async function renderKasGroups(saldoMapping) {
   let ringkas = null;
   try {
-    ringkas = await kasBalanceSummary();
+    ringkas = await kasGroupedSummary();
   } catch (err) {
-    console.warn('[dashboard] kasBalanceSummary:', err.message || err);
+    console.warn('[dashboard] kasGroupedSummary:', err.message || err);
   }
 
-  const items  = ringkas?.items || [];
+  const groups = ringkas?.groups || [];
   const hidden = ringkas?.hidden || [];
+  const adaIsi = groups.some(g => (g.items || []).length);
 
   // Fallback: kalau view/akun gagal dibaca, tampilkan angka mapping lama
   // (dashboard_mapping 'kas') supaya kartu tidak hilang sama sekali.
-  if (!items.length) {
+  if (!adaIsi) {
     return kasCardHtml(
       { code: '1-1000', name: 'Kas', balance: Number(saldoMapping || 0) },
-      'Saldo Kas',
-      '<br>Akun 1-1000/1-1004 belum bisa dibaca — angka dari pemetaan dashboard.'
+      'Kas Besar',
+      '<br>Akun kas belum bisa dibaca — angka dari pemetaan dashboard.'
     );
   }
 
-  const total = Number(ringkas.total || 0);
+  const parts = [];
+  for (const g of groups) {
+    const items = g.items || [];
+    if (!items.length) continue;
+    parts.push(kasGroupTitleHtml(g.label, g.total));
+    if (g.key === 'cabang') {
+      parts.push(...items.map(kasCabangCardHtml));
+    } else {
+      parts.push(...items.map(it =>
+        kasCardHtml(it, KAS_LABELS[it.code] || (it.name || 'Kas'), '')));
+    }
+  }
 
   // Catatan akun kas yang sedang tidak ditampilkan (mis. 1-1001 Kas ATM).
   const catatan = hidden.length
-    ? `<br><span style="color:#9ca3af;">Tidak ditampilkan sementara: ${hidden
-        .map(h => `${esc(h.name || 'Kas')} (${esc(h.code)})`).join(', ')}.</span>`
+    ? ` · Tidak ditampilkan sementara: ${hidden
+        .map(h => `${esc(h.name || 'Kas')} (${esc(h.code)})`).join(', ')}.`
     : '';
+  parts.push(`
+    <div style="grid-column:1/-1;text-align:right;font-size:12px;color:#111827;
+                padding:2px 2px 0;line-height:1.6;">
+      Total seluruh kas: <strong>${fmtShort(Number(ringkas.total || 0))}</strong>
+      <span style="color:#6b7280;font-size:11px;">${catatan}</span>
+    </div>`);
 
-  // Total gabungan ditempel di kartu terakhir supaya tidak ada kartu kosong.
-  return items.map((it, idx) => {
-    const footer = idx === items.length - 1
-      ? `<br><span style="color:#9ca3af;">Total kas (${items.map(x => esc(x.code)).join(' + ')}): </span><strong style="color:#111827;">${fmtShort(total)}</strong>${catatan}`
-      : '';
-    return kasCardHtml(it, KAS_LABELS[it.code] || 'Saldo Kas', footer);
-  }).join('');
+  return parts.join('');
+}
+
+// ============================================================
+// DASHBOARD ADMIN CABANG (role 'adm_cabang') — v11.182
+// ------------------------------------------------------------
+// Semua angka berasal dari RPC cabang_dashboard() (SECURITY DEFINER,
+// SQL/suyuga-18-adm-cabang.sql) yang HANYA mengembalikan data cabang milik
+// user yang login. Karena itu halaman ini tidak perlu filter cabang di sisi
+// klien — batas cabang sudah ditegakkan di DB (RLS + RPC).
+// ============================================================
+const SO_STATUS_BADGE = {
+  draft:            '#e5e7eb|#374151',
+  pending_approval: '#fef3c7|#92400e',
+  approved:         '#f8e3e0|#5a1010',
+  rejected:         '#fee2e2|#991b1b',
+  cancelled:        '#f3f4f6|#6b7280',
+  delivered:        '#d1fae5|#065f46',
+  posted:           '#d1fae5|#065f46'
+};
+
+function soStatusBadge(s) {
+  const [bg, fg] = (SO_STATUS_BADGE[s] || '#e5e7eb|#374151').split('|');
+  return `<span style="background:${bg};color:${fg};padding:2px 8px;border-radius:4px;
+    font-size:11px;font-weight:600;text-transform:uppercase;">${esc(s)}</span>`;
+}
+
+// Baris judul kelompok kartu (memenuhi seluruh lebar grid).
+function judulKelompok(teks) {
+  return `
+    <div style="grid-column:1/-1;font-size:11px;font-weight:700;letter-spacing:.6px;
+                color:#374151;text-transform:uppercase;border-bottom:1px solid #e5e7eb;
+                padding:2px 2px 4px;margin-top:6px;">${esc(teks)}</div>`;
+}
+
+async function renderCabangDashboard(container) {
+  const d = await cabangDashboard();
+
+  if (d.ok === false) {
+    container.innerHTML = `
+      <div class="card" style="grid-column:1/-1;border-left:4px solid #b91c1c;">
+        <div style="font-size:13px;color:#b91c1c;">${esc(d.message || 'Data cabang belum tersedia.')}</div>
+      </div>`;
+    return;
+  }
+
+  const cabang = d.branch || {};
+  const kas    = d.kas || {};
+  const so     = d.so || {};
+  const piu    = d.piutang || {};
+  const jur    = d.jurnal || {};
+  const soRec  = d.so_recent || [];
+  const jrRec  = d.journal_recent || [];
+
+  const kartu = (label, nilai, warna = '#111827', sub = '') => `
+    <div class="card">
+      <div style="font-size:12px;color:#666;margin-bottom:6px;">${label}</div>
+      <div style="font-size:22px;font-weight:700;color:${warna};">${nilai}</div>
+      ${sub ? `<div style="font-size:11px;color:#6b7280;margin-top:6px;line-height:1.5;">${sub}</div>` : ''}
+    </div>`;
+
+  const kartuCabang = `
+    <div class="card" style="grid-column:1/-1;border-left:4px solid #dc2626;">
+      <div style="font-size:12px;color:#666;margin-bottom:4px;">Cabang</div>
+      <div style="font-size:20px;font-weight:700;color:#111827;">
+        ${esc(cabang.name || '-')}
+        <span style="font-size:12px;color:#9ca3af;font-weight:600;">${esc(cabang.code || '')}</span>
+      </div>
+      <div style="font-size:11px;color:#6b7280;margin-top:6px;line-height:1.5;">
+        Semua angka di halaman ini hanya data cabang Anda (disaring di server).
+      </div>
+    </div>`;
+
+  // v11.183 — nama akun TIDAK ditautkan ke Buku Besar (reports.html) karena
+  // role adm_cabang tidak punya akses halaman Laporan (laporan perusahaan
+  // penuh akan menyesatkan: jurnal cabang lain memang tidak terlihat).
+  const kartuKas = kartu(
+    'Kas Cabang',
+    fmtShort(kas.balance),
+    Number(kas.balance || 0) < 0 ? '#b91c1c' : '#059669',
+    kas.code
+      ? `${esc(kas.name || 'Kas Depo')}
+         <span style="color:#9ca3af;">· akun ${esc(kas.code)}</span>`
+      : 'Akun kas cabang belum dipetakan.'
+  );
+
+  const kartuSo = kartu(
+    'Sales Order Cabang',
+    `${Number(so.total || 0).toLocaleString('id-ID')}`,
+    '#111827',
+    `Draft: <strong>${Number(so.draft || 0).toLocaleString('id-ID')}</strong> ·
+     Menunggu approval: <strong>${Number(so.pending || 0).toLocaleString('id-ID')}</strong><br>
+     Nilai disetujui: <strong>${fmtShort(so.nilai_approved)}</strong>`
+  );
+
+  const kartuPiutang = kartu(
+    'Piutang Cabang',
+    fmtShort(piu.total_idr),
+    '#111827',
+    `${Number(piu.count || 0).toLocaleString('id-ID')} invoice belum lunas<br>
+     Jatuh tempo: <strong style="color:${Number(piu.overdue_idr || 0) > 0 ? '#b91c1c' : '#6b7280'};">
+       ${fmtShort(piu.overdue_idr)}</strong>`
+  );
+
+  const kartuJurnal = kartu(
+    'Jurnal Kas Cabang',
+    `${Number(jur.count_month || 0).toLocaleString('id-ID')}`,
+    '#111827',
+    `Jurnal bulan ini · total <strong>${Number(jur.count_total || 0).toLocaleString('id-ID')}</strong> jurnal menyentuh kas cabang`
+  );
+
+  const daftarSo = soRec.length
+    ? soRec.map(x => `
+        <div class="journal-list-item">
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div>
+              <b>${esc(x.so_no || '-')}</b> ${soStatusBadge(x.status)}
+              <br><span style="font-size:13px;">${esc(x.partner_name || '')}</span>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-weight:700;">${fmtShort(x.grand_total)}</div>
+              <div style="font-size:11px;color:#6b7280;">${esc(fmtTgl(x.so_date))}</div>
+            </div>
+          </div>
+        </div>`).join('')
+    : '<div style="color:#9ca3af;font-size:13px;">Belum ada sales order cabang.</div>';
+
+  const daftarJurnal = jrRec.length
+    ? jrRec.map(j => `
+        <div class="journal-list-item">
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div>
+              <b>${esc(j.journal_no || '-')}</b>
+              <br><span style="font-size:13px;">${esc(j.description || '')}</span>
+            </div>
+            <div style="font-size:11px;color:#6b7280;text-align:right;">
+              ${esc(fmtTgl(j.journal_date))}
+            </div>
+          </div>
+        </div>`).join('')
+    : '<div style="color:#9ca3af;font-size:13px;">Belum ada jurnal kas cabang.</div>';
+
+  container.innerHTML = `
+    ${kartuCabang}
+    ${judulKelompok('Kas & Piutang Cabang')}
+    ${kartuKas}
+    ${kartuPiutang}
+    ${judulKelompok('Sales Order & Jurnal Cabang')}
+    ${kartuSo}
+    ${kartuJurnal}
+    ${judulKelompok('Sales Order Terbaru')}
+    <div class="card" style="grid-column:1/-1;">${daftarSo}</div>
+    ${judulKelompok('Jurnal Kas Terbaru')}
+    <div class="card" style="grid-column:1/-1;">${daftarJurnal}</div>
+    <div style="grid-column:1/-1;text-align:right;font-size:12px;">
+      <a href="./sales-order.html" style="color:#5a1010;font-weight:600;text-decoration:none;">Buka Sales Order &rarr;</a>
+      &nbsp;·&nbsp;
+      <a href="./journal.html" style="color:#5a1010;font-weight:600;text-decoration:none;">Buka Jurnal &rarr;</a>
+    </div>`;
 }
 
 // ============================================================
@@ -725,9 +936,10 @@ async function renderFinanceDashboard(container) {
 
   const [kasHtml, bankHtml, piutangHtml, hutangBankHtml, hutangHtml, pihak3Saldo] =
     await Promise.all([
-      // Kartu kas: Kas (1-1000) + Kas Gudang (1-1004) + total gabungannya.
+      // Kartu kas dikelompokkan (v11.182): KAS (1-1000 + 1-1003),
+      // KAS LOGISTIK (1-1007), KAS CABANG (satu kartu per cabang).
       // Kas ATM (1-1001) disembunyikan sementara (lihat reports.js).
-      bolehKas ? renderKasCards(map.kas?.balance) : null,
+      bolehKas ? renderKasGroups(map.kas?.balance) : null,
       // Satu kartu untuk SEMUA rekening bank (BCA, CIMB IDR, CIMB USD, OCBC, ...)
       bolehBank ? renderBankCard() : null,
       bolehPiutang ? renderPiutangCard() : null,

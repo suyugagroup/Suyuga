@@ -1,6 +1,6 @@
 // js/sales-order-page.js
 import { requireAuth, logout, getCurrentRole, getSetting } from './auth.js';
-import { renderNav, requirePageAccess } from './access.js';
+import { renderNav, requirePageAccess, tampilCatatanCabang } from './access.js';
 import { hasPermission } from './permissions.js';
 // v11.93.1 — data layer partner juga dipakai untuk daftar LOKASI PENGIRIMAN
 // (partner_ship_addresses); versi impor disamakan dengan js/master.js.
@@ -83,7 +83,7 @@ import { fmtTglMmm } from './date-format.js?v=11.175';
 // set_so_ppn_included SESUDAH draft tersimpan (SQL-v11.137). Semua angka PPN
 // final tetap dihitung so_recalc_totals() saat submit approval, sehingga
 // form hanya menampilkan pratinjau dengan rumus yang sama.
-const BUILD = 'v11.175';
+const BUILD = 'v11.183';
 document.body.dataset.build = BUILD;
 console.log('[sales-order-page] build', BUILD);
 
@@ -175,7 +175,7 @@ function nonPpnBadge(so) {
 // v11.137 — badge daftar SO untuk harga include PPN (harga sudah termasuk PPN).
 function includePpnBadge(so) {
   if (!so || !so.ppn_included) return '';
-  return ' <span class="so-badge" style="background:#ffdccf;color:#a32e0d;'
+  return ' <span class="so-badge" style="background:#f8e3e0;color:#5a1010;'
     + 'padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;'
     + 'display:inline-block;margin-left:2px;" '
     + 'title="Harga jual sudah termasuk PPN">INCL. PPN</span>';
@@ -317,6 +317,9 @@ function updatePackHint(tr) {
 
   document.getElementById('logoutBtn').addEventListener('click', logout);
   await renderNav(document.getElementById('mainNav'), 'sales-order');
+
+  // v11.183 — label cabang untuk role Admin Cabang (batas data di RLS + RPC)
+  await tampilCatatanCabang('branchNote', state.role);
 
   state.perms.create = await hasPermission('sales.order.create');
   state.perms.edit   = await hasPermission('sales.order.edit');
@@ -1483,7 +1486,7 @@ async function renderSOList() {
       const colors = {
         draft:            '#e5e7eb|#374151',
         pending_approval: '#fef3c7|#92400e',
-        approved:         '#ffdccf|#a32e0d',
+        approved:         '#f8e3e0|#5a1010',
         rejected:         '#fee2e2|#991b1b',
         cancelled:        '#f3f4f6|#6b7280',
         delivered:        '#d1fae5|#065f46',

@@ -5,7 +5,7 @@ import { renderNav, requirePageAccess, canAccess } from './access.js';
 import { hasPermission, preloadPermissions } from './permissions.js';
 // v11.169 — format tanggal tampilan: dd-mmm-yyyy / dd-mm-yyyy (js/date-format.js)
 import { fmtTglMmm, fmtTglWaktu } from './date-format.js?v=11.175';
-import { agingHutang } from './reports.js';
+import { agingHutang } from './reports.js?v=11.183';
 import { getValasBookRate } from './bank-accounts.js';
 import {
   listPaymentPlans, addPaymentPlan, updatePaymentPlan,
@@ -285,7 +285,7 @@ function renderTable(rows) {
   tbody.innerHTML = rows.map(r => `
     <tr data-id="${r.id}" style="cursor:pointer;">
       <td data-label="Invoice No" style="font-family:monospace;font-size:12px;">${esc(r.invoice_no)}${r.ppn_included
-        ? ' <span style="font-family:system-ui,sans-serif;display:inline-block;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;background:#fff1ec;color:#a32e0d;border:1px solid #ffc4ae;white-space:nowrap;" title="Harga sudah termasuk PPN — subtotal = nilai dibayar, PPN ada di dalam harga">INCL. PPN</span>'
+        ? ' <span style="font-family:system-ui,sans-serif;display:inline-block;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;background:#fdf6f5;color:#5a1010;border:1px solid #efc7c2;white-space:nowrap;" title="Harga sudah termasuk PPN — subtotal = nilai dibayar, PPN ada di dalam harga">INCL. PPN</span>'
         : ''}</td>
       <td data-label="Vendor">${esc(r.partner?.name || '—')}</td>
       <td data-label="Dev Date">${fmtDate(r.dev_date)}</td>
@@ -357,7 +357,7 @@ function renderPagination() {
 
   const btn = (label, page, disabled, active) => {
     const style = active
-      ? 'padding:6px 12px;border-radius:6px;border:1px solid #e8481c;background:#e8481c;color:#fff;font-size:12px;cursor:pointer;'
+      ? 'padding:6px 12px;border-radius:6px;border:1px solid #8b1a1a;background:#8b1a1a;color:#fff;font-size:12px;cursor:pointer;'
       : 'padding:6px 12px;border-radius:6px;border:1px solid #d0d5dd;background:#fff;font-size:12px;cursor:pointer;';
     return `<button data-page="${page}" ${disabled ? 'disabled' : ''} style="${style}${disabled ? 'opacity:.5;cursor:not-allowed;' : ''}">${label}</button>`;
   };
@@ -428,7 +428,7 @@ async function openDetail(invoiceId) {
   const dppIdr = Math.round((Number(inv.total_idr || 0) - Number(inv.ppn_amount_idr || 0)) * 100) / 100;
 
   document.getElementById('detailTitle').innerHTML = 'Invoice ' + esc(inv.invoice_no) + (inclInv
-    ? ' <span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;background:#fff1ec;color:#a32e0d;border:1px solid #ffc4ae;white-space:nowrap;vertical-align:middle;" title="Harga sudah termasuk PPN — subtotal = nilai dibayar, PPN ada di dalam harga">INCL. PPN</span>'
+    ? ' <span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;background:#fdf6f5;color:#5a1010;border:1px solid #efc7c2;white-space:nowrap;vertical-align:middle;" title="Harga sudah termasuk PPN — subtotal = nilai dibayar, PPN ada di dalam harga">INCL. PPN</span>'
     : '');
   headerEl.innerHTML = `
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;background:#f9fafb;padding:12px;border-radius:8px;">
@@ -591,7 +591,7 @@ async function loadDetailPayments(inv) {
       jurnalCell = `<span style="font-family:monospace;font-size:12px;">${esc(jn)}</span>`;
     } else {
       jurnalCell = `<a href="${jUrl}" title="Buka jurnal ${esc(jn)}"
-        style="font-family:monospace;font-size:12px;background:#ffdccf;color:#a32e0d;padding:2px 6px;border-radius:4px;text-decoration:none;">${esc(jn)}</a>`;
+        style="font-family:monospace;font-size:12px;background:#f8e3e0;color:#5a1010;padding:2px 6px;border-radius:4px;text-decoration:none;">${esc(jn)}</a>`;
     }
 
     const aksi = (jUrl && state.canViewJournal)
@@ -1854,7 +1854,7 @@ async function loadClearingHistory() {
       <td data-label="Line">${r.line?.line_no ?? '—'} — ${esc(r.line?.display_name || '—')}</td>
       <td data-label="Jumlah (IDR)" class="num">${fmt(r.amount_idr)}</td>
       <td data-label="Catatan">${esc(r.note || '')}</td>
-      <td data-label="Jurnal">${r.journal_id ? `<span style="background:#ffdccf;color:#a32e0d;padding:2px 6px;border-radius:4px;">JV</span>` : '—'}</td>
+      <td data-label="Jurnal">${r.journal_id ? `<span style="background:#f8e3e0;color:#5a1010;padding:2px 6px;border-radius:4px;">JV</span>` : '—'}</td>
       <td data-label="Oleh">${r.created_at ? fmtTglWaktu(r.created_at) : '—'}</td>
     </tr>
   `).join('');

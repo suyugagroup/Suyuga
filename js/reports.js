@@ -3,6 +3,8 @@ import { supabase } from './supabase-client.js';
 import {
   listBankCoaAccounts, PLAFON_RK_CODES, isPlafonRk, plafonUsage
 } from './bank-accounts.js';
+// v11.182 — ringkasan kas per cabang (tabel branches, SQL/suyuga-18-adm-cabang.sql)
+import { kasCabangSummary } from './branches.js?v=11.183';
 
 // ============================================================
 // DASHBOARD BALANCES
@@ -381,15 +383,20 @@ export async function bankBalanceSummary() {
 }
 
 // ============================================================
-// SALDO KAS — tunai di tangan (1-1000) + Kas Gudang (1-1004)
+// SALDO KAS — dikelompokkan: KAS / KAS LOGISTIK / KAS CABANG (v11.182)
 // ------------------------------------------------------------
 // Riwayat: dulu dashboard hanya mengambil dashboard_mapping 'kas' -> 1-1000,
 // sehingga uang tunai yang disimpan lewat ATM (akun 1-1001 "Kas ATM",
 // dibuat di SQL-v11.29 untuk buku kas ATM 2020-2026) tidak pernah tampil.
-// Sejak v11.104 (06-12-2026, permintaan pemilik) kartu kas diubah lagi:
-//   - DITAMPILKAN         : 1-1000 Kas  +  1-1004 Kas Gudang
-//   - DISEMBUNYIKAN smtr  : 1-1001 Kas ATM — menunggu konfirmasi saldo buku
-//     kas ATM. Akun & jurnalnya TIDAK dihapus, hanya tidak dibuatkan kartu.
+// v11.104 menampilkan 1-1000 + 1-1004 (Kas Gudang).
+// v11.182 (permintaan pemilik) kartu kas DIKELOMPOKKAN:
+//   - KAS          : 1-1000 Kas Besar + 1-1003 Kas Kecil
+//   - KAS LOGISTIK : 1-1007 Kas Logistik
+//   - KAS CABANG   : satu kartu per cabang aktif, akun "Kas Depo <cabang>"
+//                    (1-1004 Bogor / 1-1005 Tangerang / 1-1006 Bandung) —
+//                    petanya dari tabel `branches` (SQL/suyuga-18-adm-cabang.sql)
+//   - DISEMBUNYIKAN: 1-1001 Kas ATM — menunggu konfirmasi saldo buku kas ATM.
+//     Akun & jurnalnya TIDAK dihapus, hanya tidak dibuatkan kartu.
 //
 // Akun dibaca LANGSUNG dari v_account_balance, bukan dari dashboard_mapping,
 // supaya tetap benar walau baris mapping 'kas_atm' belum ada di DB.
@@ -398,15 +405,19 @@ export async function bankBalanceSummary() {
 // Saldo selalu rupiah (debit_base/credit_base), jadi sah dijumlahkan.
 // Akun yang belum ada di COA tidak dikembalikan (bukan Rp 0 palsu).
 // ============================================================
-// Urutan kode di sini = urutan kartu di dashboard (kiri ke kanan).
-// 1-1000 = Kas (tunai di tangan), 1-1004 = Kas Gudang.
-export const KAS_COA_CODES = ['1-1000', '1-1004'];
+// Urutan kode di sini = urutan kartu di kelompok KAS.
+// 1-1000 = Kas Besar (tunai di tangan), 1-1003 = Kas Kecil.
+export const KAS_COA_CODES = ['1-1000', '1-1003'];
+
+// Akun kas LOGISTIK (kelompok KAS LOGISTIK di dashboard, v11.182).
+export const KAS_LOGISTIK_COA_CODES = ['1-1007'];
 
 // Akun kas yang TIDAK dibuatkan kartu sementara (dibaca juga, hanya untuk
 // catatan kecil di dashboard). Untuk memunculkan kembali: cukup pindahkan
 // kodenya ke KAS_COA_CODES di atas — tidak ada kode lain yang perlu diubah.
 export const KAS_HIDDEN_COA_CODES = ['1-1001'];
 
+// Saldo kelompok KAS (pusat) saja — dipakai dashboard kasir & pemakai lama.
 export async function kasBalanceSummary() {
   const kodeSemua = [...KAS_COA_CODES, ...KAS_HIDDEN_COA_CODES];
 
@@ -420,13 +431,101 @@ export async function kasBalanceSummary() {
   const ambil = code => rows.find(r => r.code === code);
   const rapikan = r => ({ code: r.code, name: r.name, balance: Number(r.balance || 0) });
 
-  // urutan mengikuti KAS_COA_CODES: Kas dulu, lalu Kas Gudang
+  // urutan mengikuti KAS_COA_CODES: Kas Besar dulu, lalu Kas Kecil
   const items = KAS_COA_CODES.map(ambil).filter(Boolean).map(rapikan);
   const hidden = KAS_HIDDEN_COA_CODES.map(ambil).filter(Boolean).map(rapikan);
 
   return {
     total: items.reduce((s, i) => s + i.balance, 0),
     items,
+    hidden
+  };
+}
+
+/**
+ * v11.182 — SALDO KAS DIKELOMPOKKAN untuk dashboard:
+ *   1. KAS          : Kas Besar (1-1000) + Kas Kecil (1-1003)
+ *   2. KAS LOGISTIK : Kas Logistik (1-1007)
+ *   3. KAS CABANG   : satu kartu per cabang aktif, akun "Kas Depo <cabang>"
+ *                     (mis. 1-1004 Bogor / 1-1005 Tangerang / 1-1006 Bandung)
+ * Petanya diambil dari tabel `branches` lewat RPC kas_cabang_summary()
+ * (SQL/suyuga-18-adm-cabang.sql), BUKAN di-hardcode di JS supaya cabang baru
+ * otomatis ikut tampil tanpa mengubah kode. RPC juga sudah memfilter baris
+ * untuk role adm_cabang (hanya cabangnya sendiri).
+ * @returns {Promise<{groups:Array<{key:string,label:string,items:Array,total:number}>,
+ *   items:Array, total:number, hidden:Array}>}
+ */
+export async function kasGroupedSummary() {
+  const kodePusat = [...KAS_COA_CODES, ...KAS_LOGISTIK_COA_CODES, ...KAS_HIDDEN_COA_CODES];
+
+  const { data, error } = await supabase
+    .from('v_account_balance')
+    .select('code, name, balance')
+    .in('code', kodePusat);
+  if (error) throw error;
+
+  const rows = data || [];
+  const ambil = code => rows.find(r => r.code === code);
+  const rapikan = r => ({ code: r.code, name: r.name, balance: Number(r.balance || 0) });
+
+  const kas      = KAS_COA_CODES.map(ambil).filter(Boolean).map(rapikan);
+  const logistik = KAS_LOGISTIK_COA_CODES.map(ambil).filter(Boolean).map(rapikan);
+  const hidden   = KAS_HIDDEN_COA_CODES.map(ambil).filter(Boolean).map(rapikan);
+
+  // --- KAS CABANG: satu baris per cabang aktif (RPC) ---
+  let cabang = [];
+  try {
+    const baris = await kasCabangSummary();
+    cabang = (baris || []).map(r => ({
+      branch_id: r.branch_id ?? null,
+      branch: r.name || '',
+      branch_code: r.code || '',
+      code: r.kas_coa || '',
+      name: r.kas_name || '',
+      balance: Number(r.balance || 0),
+      so_open: Number(r.so_open || 0),
+      piutang_idr: Number(r.piutang_idr || 0)
+    })).filter(c => c.code);
+  } catch (err) {
+    console.warn('[kasGroupedSummary] kas_cabang_summary:', err.message || err);
+  }
+
+  // RPC belum ada (SQL suyuga-18 belum dijalankan) -> kenali dari nama akun
+  // COA "Kas Depo <cabang>" di grup 1-10xx supaya saldo depo tetap terlihat.
+  if (!cabang.length) {
+    const { data: akun, error: akunErr } = await supabase
+      .from('v_account_balance')
+      .select('code, name, balance')
+      .like('code', '1-10%')
+      .order('code', { ascending: true });
+    if (!akunErr) {
+      const terpakai = new Set(kodePusat);
+      cabang = (akun || [])
+        .filter(a => !terpakai.has(a.code) && /^kas\s+depo\s+/i.test(a.name || ''))
+        .map(a => ({
+          branch_id: null,
+          branch: String(a.name).replace(/^kas\s+depo\s+/i, ''),
+          branch_code: '',
+          code: a.code,
+          name: a.name,
+          balance: Number(a.balance || 0),
+          so_open: 0,
+          piutang_idr: 0
+        }));
+    }
+  }
+
+  const jumlah = arr => arr.reduce((s, i) => s + Number(i.balance || 0), 0);
+  const groups = [
+    { key: 'kas',      label: 'KAS',          items: kas,      total: jumlah(kas) },
+    { key: 'logistik', label: 'KAS LOGISTIK', items: logistik, total: jumlah(logistik) },
+    { key: 'cabang',   label: 'KAS CABANG',   items: cabang,   total: jumlah(cabang) }
+  ];
+
+  return {
+    groups,
+    items: groups.flatMap(g => g.items),
+    total: groups.reduce((s, g) => s + g.total, 0),
     hidden
   };
 }
