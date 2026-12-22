@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pembelian — Suyuga Accounting</title>
-  <link rel="stylesheet" href="./css/style.css?v=11.180">
+  <link rel="stylesheet" href="./css/style.css?v=11.184">
   <style>
     /* Tabel modul Pembelian (PO, baris PO, GRN) */
     .pb-table { width: 100%; border-collapse: collapse; table-layout: auto; }
@@ -115,23 +115,22 @@
     @media (max-width: 640px) {
       .pb-ppn-calc-row { flex-direction: column; gap: 2px; }
       .pb-ppn-calc-row span:last-child { font-weight: 600; }
+    }
 
-      /* v11.180 — ukuran huruf di HP naik +-2px, mengikuti css/style.css.
-         Blok <style> halaman ini dimuat SETELAH style.css, jadi aturannya
-         harus ditulis ulang di sini. Teks sel tabel boleh membungkus (mode
-         kartu) supaya tidak meluber ke kanan. */
-      .pb-table th, .pb-table td { font-size: 15px; white-space: normal; }
-      .pb-table th { font-size: 13px; }
-      .pb-table input, .pb-table select { font-size: 15px; }
-      .pb-line-table th, .pb-line-table td { font-size: 15px; }
-      .pb-line-table th { font-size: 13px; }
-      .pb-line-table input, .pb-line-table select { font-size: 15px; }
-      .pb-line-remove { width: 34px; height: 34px; font-size: 16px; }
-      .pb-empty { font-size: 15px; }
+    /* v11.184 — TEKS LEBIH BESAR DI LAYAR HP (permintaan pemilik).
+       Tabel modul Pembelian memakai font 11-12px sendiri, jadi angkanya
+       dinaikkan di sini (blok di css/style.css tidak menjangkaunya). */
+    @media screen and (max-width: 640px) {
+      .pb-table th, .pb-line-table th { font-size: 13px; }
+      .pb-table td, .pb-line-table td { font-size: 14px; }
+      .pb-table colgroup, .pb-line-table colgroup { display: none; }
+      .pb-line-table { table-layout: auto; }
+      .pb-table input, .pb-table select,
+      .pb-line-table input, .pb-line-table select { font-size: 16px; padding: 8px 6px; }
+      .pb-line-remove { width: 40px; height: 40px; font-size: 18px; }
+      .pb-note, .pb-empty { font-size: 14px; }
       .pb-sum { font-size: 15px; }
-      .pb-note { font-size: 14px; }
       .pb-kpi .lbl, .pb-kpi .sub { font-size: 13px; }
-      .pb-kpi .val { font-size: 20px; }
       .pb-detail-grid { font-size: 15px; }
       .pb-detail-grid .k { font-size: 13px; }
       .pb-ppn-calc-head, .pb-ppn-calc-body { font-size: 15px; }

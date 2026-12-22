@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sales Order — Suyuga Accounting</title>
-  <link rel="stylesheet" href="./css/style.css?v=11.180">
+  <link rel="stylesheet" href="./css/style.css?v=11.184">
 </head>
 <body>
   <div class="container">
@@ -18,6 +18,9 @@
     <!-- FORM SO -->
     <div class="card">
       <h3 style="margin-top:0;font-size:16px;" id="formTitle">Sales Order Baru</h3>
+  <!-- v11.183 — keterangan cabang untuk role Admin Cabang -->
+  <div id="branchNote" style="display:none;font-size:12px;color:#92400e;background:#fffbeb;
+            border:1px solid #fde68a;border-radius:6px;padding:8px 10px;margin-bottom:10px;"></div>
       <form id="form-so">
         <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(150px,1fr));">
           <div class="form-row">
@@ -381,21 +384,19 @@
       .so-line-table .so-badge { margin-left: auto; }
       .so-line-table .line-remove { width: 34px; height: 34px; margin-left: auto; }
 
-      /* v11.180 — ukuran huruf di HP naik +-2px, mengikuti css/style.css.
-         Blok <style> halaman ini dimuat SETELAH style.css, jadi aturannya
-         harus ditulis ulang di sini supaya tidak tertimpa aturan lama. */
+      /* v11.184 — TEKS LEBIH BESAR DI LAYAR HP (permintaan pemilik).
+         Tabel baris SO memakai font 12-13px sendiri, jadi angkanya
+         dinaikkan di sini (blok di css/style.css tidak menjangkaunya). */
       .so-line-table td { font-size: 15px; }
+      .so-line-table td::before { font-size: 14px; min-width: 96px; }
       .so-line-table td > input,
-      .so-line-table td > select { font-size: 15px; }
-      .so-line-table .line-pack-hint { font-size: 12px; }
-      /* Aturan aslinya .so-line-table input.line-override-reason (12px) lebih
-         kuat daripada .so-line-table td > input, jadi harus ditimpa terpisah. */
-      .so-line-table input.line-override-reason { font-size: 14px; }
+      .so-line-table td > select { font-size: 16px; padding: 9px 8px; }
       .so-line-table .so-badge { font-size: 13px; }
-      .so-line-table .line-remove { width: 40px; height: 40px; font-size: 16px; }
+      .so-line-table .line-pack-hint { font-size: 13px; }
+      .so-line-table .line-remove { width: 40px; height: 40px; font-size: 18px; }
     }
   </style>
 
-  <script type="module" src="./js/sales-order-page.js?v=11.179"></script>
+  <script type="module" src="./js/sales-order-page.js?v=11.183"></script>
 </body>
 </html>
