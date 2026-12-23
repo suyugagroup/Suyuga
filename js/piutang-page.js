@@ -5,7 +5,7 @@ import { renderNav, requirePageAccess, canAccess, tampilCatatanCabang } from './
 import { hasPermission, hasAnyPermission, preloadPermissions } from './permissions.js';
 // v11.169 — format tanggal tampilan: dd-mmm-yyyy / dd-mm-yyyy (js/date-format.js)
 import { fmtTglMmm, fmtTglWaktu } from './date-format.js?v=11.175';
-import { agingPiutang } from './reports.js?v=11.183';
+import { agingPiutang } from './reports.js?v=11.185';
 // v11.90 — form mini "Tambah Pelanggan Baru" (finance & supervisor).
 import { mountQuickAddPartner } from './partner-quick-add.js?v=11.177';
 
@@ -30,7 +30,7 @@ console.info('[piutang-page] build ' + BUILD +
   ' RPC set_invoice_note — tercetak di blok Catatan invoice)' +
   ' · v11.166: select baris invoice lama tidak lagi mengambil items.nama_jual' +
   ' (fitur nama di dokumen jual dihentikan; nama tampil = items.name)' +
-  ' · v11.184: Admin Cabang hanya melihat tab Invoice Baru (piutang cabang);' +
+  ' · v11.184: Adm Cabang hanya melihat tab Invoice Baru (piutang cabang);' +
   ' tab historis (Invoice Lama/Pembayaran/Aging/Komisi) disembunyikan');
 
 
@@ -1577,7 +1577,7 @@ async function exportSoInvoices() {
   await preloadPermissions();
   await renderNav(document.getElementById('mainNav'), 'piutang');
 
-  // v11.183 — label cabang untuk role Admin Cabang (batas data di RLS + RPC)
+  // v11.183 — label cabang untuk role Adm Cabang (batas data di RLS + RPC)
   await tampilCatatanCabang('branchNote', role);
 
   state.canViewInvoice   = await hasPermission('historical.view');
@@ -1598,7 +1598,7 @@ async function exportSoInvoices() {
   state.canNoteInvoice   = await hasPermission('invoice.note');
 
   // v11.184 — KEPUTUSAN PEMILIK: piutang historis (impor Zahir) BUKAN data
-  // cabang. historical_invoices.so_id kosong untuk data impor, jadi Admin
+  // cabang. historical_invoices.so_id kosong untuk data impor, jadi Adm
   // Cabang selalu melihat 0 baris di tab-tab historis. Supaya tidak muncul
   // tab kosong yang membingungkan, tab yang isinya murni historis
   // (Invoice Lama, Pembayaran, Aging, Komisi) disembunyikan untuk role ini;
@@ -1617,7 +1617,7 @@ async function exportSoInvoices() {
     const tab = btn.dataset.tab;
     if (tab === 'commission') {
       // v11.184 — komisi dihitung dari invoice historis; tidak relevan untuk
-      // Admin Cabang (lihat catatan isAdmCabang di atas).
+      // Adm Cabang (lihat catatan isAdmCabang di atas).
       if (isAdmCabang) { btn.style.display = 'none'; return; }
       if (!firstAllowed) firstAllowed = tab;
       return;

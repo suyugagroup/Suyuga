@@ -27,7 +27,7 @@
 //   * Teks Bahasa Indonesia, tanggal dd/mm/yyyy (aturan proyek).
 // ============================================================================
 
-import { updateUser, setUserEmail, AVAILABLE_ROLES } from './users.js?v=11.184';
+import { updateUser, setUserEmail, AVAILABLE_ROLES } from './users.js?v=11.185';
 // v11.169 — format tanggal tampilan: dd-mm-yyyy / dd-mm-yyyy HH:MM (js/date-format.js)
 import { fmtTgl, fmtTglWaktu } from './date-format.js?v=11.175';
 
@@ -46,6 +46,7 @@ const ROLE_LABEL = {
   gudang: 'Gudang',
   finance: 'Finance',
   supervisor: 'Supervisor',
+  adm_cabang: 'Adm Cabang',
   admin: 'Admin',
   superadmin: 'Superadmin'
 };

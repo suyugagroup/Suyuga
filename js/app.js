@@ -1,6 +1,6 @@
 // js/app.js — helper API (login, COA, jurnal, dashboard) untuk test.js.
 // Client-nya DIPINJAM dari js/supabase-client.js supaya hanya ada SATU
-// URL/anon key di repo (project: dqwzueaxphtcwnzvfxlp).
+// URL/anon key di repo (project: vwxvbaoiqvnthpiwjdij = SUYUGA2).
 import { supabase } from './supabase-client.js';
 
 export { supabase };

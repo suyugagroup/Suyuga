@@ -129,7 +129,7 @@ function statusBadge(status) {
   const map = {
     draft:     { bg:'#e5e7eb', fg:'#374151', label:'Draft' },
     submitted: { bg:'#fef3c7', fg:'#92400e', label:'Submitted' },
-    approved:  { bg:'#ffdccf', fg:'#a32e0d', label:'Approved' },
+    approved:  { bg:'#f8e3e0', fg:'#5a1010', label:'Approved' },
     executed:  { bg:'#d1fae5', fg:'#065f46', label:'Executed' },
     cancelled: { bg:'#fee2e2', fg:'#991b1b', label:'Cancelled' }
   };
@@ -429,7 +429,7 @@ function renderList() {
       const active = Number(r.request_id) === Number(state.currentId);
       const v = state.vendorMap.get(Number(r.request_id));
       const isVendor = !!v && v.pr_type === 'vendor_payment';
-      return `<tr data-id="${r.request_id}" style="cursor:pointer;${active ? 'background:#fff1ec;' : ''}">
+      return `<tr data-id="${r.request_id}" style="cursor:pointer;${active ? 'background:#fdf6f5;' : ''}">
         <td data-label="No. PR"><b>${esc(r.pr_no)}</b>
           ${isVendor ? '<div style="margin-top:2px;"><span style="background:#fef3c7;color:#92400e;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600;">Hutang</span></div>' : ''}
         </td>
@@ -1670,7 +1670,7 @@ function renderVendorPreview() {
     </tr>`);
   };
 
-  row(acctCode, acctName, `Pelunasan ${v.invoice_no}`, bookRate, amount, idrBook, 0, 0, '#fff1ec');
+  row(acctCode, acctName, `Pelunasan ${v.invoice_no}`, bookRate, amount, idrBook, 0, 0, '#fdf6f5');
   if (selisih !== 0) {
     row('5-9100', 'Beban Selisih Kurs',
       selisih > 0 ? 'Rugi selisih kurs' : 'Laba selisih kurs',
@@ -1680,7 +1680,7 @@ function renderVendorPreview() {
     buyRate, 0, 0, amount, idrBuy, '#f9fafb');
 
   const diff = Math.round((dBase - cBase) * 100) / 100;
-  body.push(`<tr style="font-weight:700;background:#fff1ec;">
+  body.push(`<tr style="font-weight:700;background:#fdf6f5;">
       <td colspan="2" style="text-align:right;">TOTAL</td>
       <td class="num">${fmt(dNative)}</td>
       <td class="num">${fmt(cNative)}</td>
@@ -1767,7 +1767,7 @@ function renderPreview() {
   }
 
   const diff = Math.round((dBase - cBase) * 100) / 100;
-  body.push(`<tr style="font-weight:700;background:#fff1ec;">
+  body.push(`<tr style="font-weight:700;background:#fdf6f5;">
       <td colspan="2" style="text-align:right;">TOTAL</td>
       <td class="num">${fmt(dNative)}</td>
       <td class="num">${fmt(cNative)}</td>

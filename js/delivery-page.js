@@ -218,7 +218,7 @@ function renderCard(d) {
 
   // v11.85 — Ubah tanggal kirim (DO issued)
   if (state.canEditDate && d.status === 'issued') {
-    buttons.push(`<button class="btn btn-secondary" style="padding:6px 12px;font-size:12px;background:#ffe3d6;color:#a32e0d;"
+    buttons.push(`<button class="btn btn-secondary" style="padding:6px 12px;font-size:12px;background:#f8e3e0;color:#5a1010;"
                           data-edit-date="${d.id}">📅 Tanggal Kirim</button>`);
   }
 

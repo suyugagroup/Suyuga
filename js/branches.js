@@ -4,7 +4,7 @@
 //
 // Konsep: satu cabang = satu akun COA "Kas Depo <nama>" (grup 1-10xx).
 // Saldo akun itu yang tampil di dashboard kelompok KAS CABANG, dan
-// admin cabang (role 'adm_cabang') hanya boleh melihat/menjurnal ke akun
+// adm cabang (role 'adm_cabang') hanya boleh melihat/menjurnal ke akun
 // kas cabangnya sendiri (ditegakkan di RLS + RPC, bukan di sini).
 import { supabase } from './supabase-client.js';
 

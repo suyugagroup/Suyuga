@@ -3,10 +3,10 @@ import './input-clear.js';
 import { requireAuth, logout, getCurrentRole, LOGIN_EMAIL_DOMAIN } from './auth.js';
 import { renderNav, requirePageAccess } from './access.js';
 import { SETTING_DEFS, getAllSettings, updateSetting } from './settings.js';
-import { listUsers, createUser, updateUser, deleteUser, resetUserPassword, setUserBranch, AVAILABLE_ROLES } from './users.js?v=11.184';
+import { listUsers, createUser, updateUser, deleteUser, resetUserPassword, setUserBranch, AVAILABLE_ROLES } from './users.js?v=11.185';
 // v11.183 — daftar cabang (SQL/suyuga-18-adm-cabang.sql)
-import { listBranches } from './branches.js?v=11.183';
-import { initPermissionsTab } from './permissions-page.js?v=11.184';
+import { listBranches } from './branches.js?v=11.185';
+import { initPermissionsTab } from './permissions-page.js?v=11.185';
 import { listLockedPeriods, lockPeriod, unlockPeriod, checkPeriodLocked } from './periods.js';
 import { getCompanyProfile, updateCompanyProfile } from './company.js';
 import {
@@ -382,6 +382,14 @@ function branchNameById(id) {
   return b ? b.name : '';
 }
 
+// v11.185 — label role untuk tampilan. Sumbernya sama dengan dropdown role
+// (AVAILABLE_ROLES) supaya 'adm_cabang' tampil sebagai "Adm Cabang" dan tidak
+// tertukar dengan role admin.
+function roleLabel(role) {
+  const r = AVAILABLE_ROLES.find(x => x.value === role);
+  return r ? r.label : (role || '—');
+}
+
 async function renderUsers() {
   const tbody = document.getElementById('tbody-users');
   if (!tbody) return;
@@ -402,7 +410,7 @@ async function renderUsers() {
             <div style="font-size:11px;color:#9ca3af;">${esc(u.email || '')}</div>
           </td>
           <td data-label="Nama">${esc(u.full_name || '—')}</td>
-          <td data-label="Role">${esc(u.role || '—')}</td>
+          <td data-label="Role">${esc(roleLabel(u.role))}</td>
           <td data-label="Cabang">${u.branch_id
             ? esc(branchNameById(u.branch_id) || `#${u.branch_id}`)
             : (u.role === 'adm_cabang'
@@ -565,7 +573,7 @@ async function onSubmitEditUser(e) {
     // dulu sebelum updateUser supaya role tidak tersimpan setengah jalan.
     const branchBaru = document.getElementById('editUserBranch')?.value || '';
     if (f.role.value === 'adm_cabang' && !branchBaru) {
-      throw new Error('Role Admin Cabang wajib punya cabang — pilih cabangnya lalu simpan lagi');
+      throw new Error('Role Adm Cabang wajib punya cabang — pilih cabangnya lalu simpan lagi');
     }
 
     await updateUser(userId, {
@@ -617,7 +625,7 @@ async function onCreateUser(e) {
     // v11.183 — cabang user (SQL/suyuga-18). adm_cabang WAJIB punya cabang.
     const branchBaru = document.getElementById('newUserBranch')?.value || '';
     if (f.role.value === 'adm_cabang' && !branchBaru) {
-      throw new Error('Role Admin Cabang wajib punya cabang — pilih cabangnya dulu');
+      throw new Error('Role Adm Cabang wajib punya cabang — pilih cabangnya dulu');
     }
 
     const res = await createUser({

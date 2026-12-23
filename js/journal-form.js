@@ -1,8 +1,8 @@
 // js/journal-form.js
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess, canAccess, getMyBranch } from './access.js';
-// v11.183 — master cabang (untuk membatasi akun Kas Depo milik admin cabang)
-import { listBranches } from './branches.js?v=11.183';
+// v11.183 — master cabang (untuk membatasi akun Kas Depo milik adm cabang)
+import { listBranches } from './branches.js?v=11.185';
 import { hasPermission } from './permissions.js';
 import { listAccounts } from './accounts.js';
 import { listPartners } from './partners.js';
@@ -12,7 +12,7 @@ import {
   getJournal, updateJournal, reverseJournal, deleteJournal,
   pickHeaderCurrency, findPaymentJournalLinks
 } from './journals.js?v=11.113.1';
-import { getProfileDirectory } from './users.js?v=11.184';
+import { getProfileDirectory } from './users.js?v=11.185';
 import { supabase } from './supabase-client.js';
 // v11.169 — format tanggal tampilan: dd-mm-yyyy (lihat js/date-format.js)
 import { fmtTgl, tglKeIso } from './date-format.js?v=11.175';
@@ -57,7 +57,7 @@ const state = {
   // v11.114 — superadmin boleh edit/hapus jurnal reversal (merapikan data dobel)
   role: null,
   isSuperadmin: false,
-  // v11.183 — admin cabang: hanya akun Kas Depo cabangnya sendiri yang boleh
+  // v11.183 — adm cabang: hanya akun Kas Depo cabangnya sendiri yang boleh
   // dipakai (ditegakkan juga di RPC create_journal_with_lock)
   branchKasAccountId: null,
   branchName: '',
@@ -126,7 +126,7 @@ function currencyOptions(selected = BASE_CURRENCY) {
     await loadCurrencies();
     try { state.userMap = await getProfileDirectory(); }
     catch (e) { console.warn('Gagal memuat direktori user:', e?.message || e); }
-    // v11.183 — admin cabang: cari akun Kas Depo cabangnya sendiri supaya
+    // v11.183 — adm cabang: cari akun Kas Depo cabangnya sendiri supaya
     // akun kas cabang lain tidak bisa dipilih di dropdown akun.
     if (String(role || '').toLowerCase() === 'adm_cabang') {
       await loadBranchKas();
@@ -230,7 +230,7 @@ async function loadMaster() {
   state.accountsById = Object.fromEntries(accs.map(a => [a.id, a]));
 }
 
-// v11.183 — admin cabang: ambil akun Kas Depo cabangnya dari master cabang.
+// v11.183 — adm cabang: ambil akun Kas Depo cabangnya dari master cabang.
 // Gagal / SQL suyuga-18 belum jalan -> tidak ada akun yang dikunci, form
 // tetap berjalan seperti biasa (validasi tetap di RPC).
 async function loadBranchKas() {
@@ -238,7 +238,7 @@ async function loadBranchKas() {
 
   const pesanTanpaCabang = () => {
     if (!note) return;
-    note.textContent = 'Akun Admin Cabang ini belum punya cabang — minta admin '
+    note.textContent = 'Akun Adm Cabang ini belum punya cabang — minta admin '
       + 'mengisinya di Pengaturan → User sebelum membuat jurnal.';
     note.style.display = 'block';
   };
@@ -265,7 +265,7 @@ async function loadBranchKas() {
   }
 }
 
-// Opsi akun untuk dropdown baris jurnal. Untuk admin cabang, akun kas
+// Opsi akun untuk dropdown baris jurnal. Untuk adm cabang, akun kas
 // (grup 1-10xx) selain Kas Depo cabangnya ditandai + dinonaktifkan.
 function accountOptionsHtml() {
   const kodeKas = a => /^1-10/.test(String(a.code || ''));

@@ -318,7 +318,7 @@ function updatePackHint(tr) {
   document.getElementById('logoutBtn').addEventListener('click', logout);
   await renderNav(document.getElementById('mainNav'), 'sales-order');
 
-  // v11.183 — label cabang untuk role Admin Cabang (batas data di RLS + RPC)
+  // v11.183 — label cabang untuk role Adm Cabang (batas data di RLS + RPC)
   await tampilCatatanCabang('branchNote', state.role);
 
   state.perms.create = await hasPermission('sales.order.create');

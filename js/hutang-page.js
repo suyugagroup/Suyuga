@@ -5,7 +5,7 @@ import { renderNav, requirePageAccess, canAccess } from './access.js';
 import { hasPermission, preloadPermissions } from './permissions.js';
 // v11.169 — format tanggal tampilan: dd-mmm-yyyy / dd-mm-yyyy (js/date-format.js)
 import { fmtTglMmm, fmtTglWaktu } from './date-format.js?v=11.175';
-import { agingHutang } from './reports.js?v=11.183';
+import { agingHutang } from './reports.js?v=11.185';
 import { getValasBookRate } from './bank-accounts.js';
 import {
   listPaymentPlans, addPaymentPlan, updatePaymentPlan,

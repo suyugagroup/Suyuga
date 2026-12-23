@@ -5,7 +5,7 @@ import {
   listBlendRecipes, getBlendRecipe, saveBlendRecipe, deleteBlendRecipe,
   previewBlend, executeBlend, listBlendBatches, getBlendBatch, cancelBlend
 } from './blending.js?v=11.151.1';
-import { listItems } from './items.js?v=11.80.1';
+import { listItems } from './items.js?v=11.166.0';
 // v11.169 — format tanggal tampilan: dd-mm-yyyy / dd-mmm-yyyy (js/date-format.js)
 import { fmtTgl, fmtTglWaktu } from './date-format.js?v=11.175';
 

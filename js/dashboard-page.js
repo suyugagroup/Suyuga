@@ -3,9 +3,9 @@ import './input-clear.js';
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess } from './access.js';
 import { preloadPermissions, hasPermission } from './permissions.js';
-import { dashboardBalances, bankBalanceSummary, plafonRkHutang, kasBalanceSummary, kasGroupedSummary } from './reports.js?v=11.183';
+import { dashboardBalances, bankBalanceSummary, plafonRkHutang, kasBalanceSummary, kasGroupedSummary } from './reports.js?v=11.185';
 // v11.182 — dashboard khusus role adm_cabang (SQL/suyuga-18-adm-cabang.sql)
-import { cabangDashboard } from './branches.js?v=11.183';
+import { cabangDashboard } from './branches.js?v=11.185';
 // v11.182 — format tanggal tampilan (js/date-format.js)
 import { fmtTgl } from './date-format.js?v=11.175';
 import { supabase } from './supabase-client.js';
@@ -668,7 +668,7 @@ async function renderKasGroups(saldoMapping) {
 }
 
 // ============================================================
-// DASHBOARD ADMIN CABANG (role 'adm_cabang') — v11.182
+// DASHBOARD ADM CABANG (role 'adm_cabang') — v11.182
 // ------------------------------------------------------------
 // Semua angka berasal dari RPC cabang_dashboard() (SECURITY DEFINER,
 // SQL/suyuga-18-adm-cabang.sql) yang HANYA mengembalikan data cabang milik

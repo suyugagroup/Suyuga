@@ -14,7 +14,7 @@ import { listUnits, createUnit, updateUnit, deleteUnit, reactivateUnit } from '.
 import {
   listSalesCategories, saveSalesCategory, listSalesCatalog, setSalesCatalog
 } from './sales-catalog.js';
-import { initBlendingTab } from './blending-page.js?v=11.175';
+import { initBlendingTab } from './blending-page.js?v=11.185';
 // v11.169 — format tanggal tampilan: dd-mm-yyyy / dd-mm-yyyy HH:MM (js/date-format.js)
 import { fmtTgl, fmtTglWaktu } from './date-format.js?v=11.175';
 
@@ -906,7 +906,7 @@ function renderItemCard() {
                       : m.type;
       const typeColor = m.type === 'in' ? '#059669'
                       : m.type === 'out' ? '#b91c1c'
-                      : (m.signed < 0 ? '#b91c1c' : '#e8481c');
+                      : (m.signed < 0 ? '#b91c1c' : '#8b1a1a');
       const jNo = m.ref_journal_id ? (cardState.journalMap[m.ref_journal_id] || '—') : '—';
       const altSaldo = cardAltQtyWithUnit(m.saldo_after);
       return `
@@ -2571,7 +2571,7 @@ function renderOpnameActions(h, ji = null) {
     btns.push(`<button type="button" class="btn btn-secondary" id="opnamePrintBtn">🖨️ Cetak Form</button>`);
     if (perms.opnameCreate) {
       btns.push(`<button type="button" class="btn btn-primary" id="opnameSaveDraftBtn">Simpan Draft</button>`);
-      btns.push(`<button type="button" class="btn btn-primary" id="opnameSubmitBtn" style="background:#e8481c;">Submit</button>`);
+      btns.push(`<button type="button" class="btn btn-primary" id="opnameSubmitBtn" style="background:#8b1a1a;">Submit</button>`);
       btns.push(`<button type="button" class="btn btn-danger" id="opnameCancelBtn">Cancel</button>`);
     }
   }

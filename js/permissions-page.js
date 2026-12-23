@@ -3,7 +3,7 @@ import {
   listPermissions, listRolePermissions, setRolePermission,
   listUserPermissions, setUserPermission
 } from './permissions.js';
-import { listUsers } from './users.js?v=11.184';
+import { listUsers } from './users.js?v=11.185';
 import { getCurrentRole } from './auth.js';
 
 function toast(msg, isError = false) {
@@ -18,7 +18,7 @@ function esc(s) {
   }[c]));
 }
 
-// v11.182 — tambah adm_cabang (admin cabang)
+// v11.182 — tambah adm_cabang (adm cabang)
 const ROLES = ['viewer','sales','kasir','gudang','finance','supervisor','adm_cabang','admin','superadmin'];
 
 // ============================================================
@@ -57,13 +57,11 @@ const SUPERVISOR_SO_PERMS = new Set([
   'sales.order.edit', 'sales.order.cancel'
 ]);
 const SALES_SO_PERMS = new Set(['sales.order.edit']);
-// v11.182 — pengecualian untuk admin cabang (adm_cabang): alur Sales Order
-// cabangnya sendiri. Sama dengan SQL/suyuga-18-adm-cabang.sql
-// (public.trg_admin_only_permission_guard). Batas "cabang sendiri" ditegakkan
-// di RPC edit_sales_order() / cancel_sales_order().
-const ADM_CABANG_SO_PERMS = new Set([
-  'sales.order.edit', 'sales.order.cancel', 'sales.order.display_name_custom'
-]);
+// v11.185 — Adm Cabang (adm_cabang) adalah ROLE RENDAH: pengecualiannya
+// HANYA 'sales.order.edit' (edit draft SO cabangnya sendiri). Membatalkan SO
+// (sales.order.cancel) & nama tampil custom TIDAK boleh. Sama dengan
+// SQL/suyuga-22-adm-cabang-rendah.sql (public.trg_admin_only_permission_guard).
+const ADM_CABANG_SO_PERMS = new Set(['sales.order.edit']);
 
 // v11.166 — izin untuk fitur yang SUDAH DIHENTIKAN ("nama lain di dokumen
 // penjualan": alias di SO & Edit Nama di DO). Barisnya di tabel `permissions`

@@ -138,7 +138,7 @@ export async function tampilCatatanCabang(elId, role = null) {
 
   const b = await getMyBranch();
   if (!b || !b.name) {
-    el.textContent = 'Akun Admin Cabang ini belum punya cabang — minta admin mengisinya di Pengaturan → User.';
+    el.textContent = 'Akun Adm Cabang ini belum punya cabang — minta admin mengisinya di Pengaturan → User.';
     el.style.display = 'block';
     return null;
   }

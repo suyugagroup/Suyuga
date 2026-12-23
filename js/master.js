@@ -625,7 +625,7 @@ async function onSubmitPartner(e) {
 // hapus = superadmin. Karena itu pengelolaan hanya dibuka untuk admin+.
 function shipAddrBadge(a) {
   const utama = a.is_default
-    ? '<span style="background:#ffdccf;color:#a32e0d;padding:2px 6px;border-radius:4px;font-weight:600;font-size:12px;">Utama</span>'
+    ? '<span style="background:#f8e3e0;color:#5a1010;padding:2px 6px;border-radius:4px;font-weight:600;font-size:12px;">Utama</span>'
     : '';
   const aktif = a.is_active
     ? '<span style="background:#d1fae5;color:#065f46;padding:2px 6px;border-radius:4px;font-weight:600;font-size:12px;">Aktif</span>'

@@ -215,8 +215,8 @@ export const AVAILABLE_ROLES = [
   { value: 'gudang',     label: 'Gudang' },
   { value: 'finance',    label: 'Finance' },
   { value: 'supervisor', label: 'Supervisor' },
-  // v11.182 — admin cabang: hanya melihat/menjurnal cabangnya sendiri
-  { value: 'adm_cabang', label: 'Admin Cabang' },
+  // v11.182 — adm cabang: hanya melihat/menjurnal cabangnya sendiri
+  { value: 'adm_cabang', label: 'Adm Cabang' },
   { value: 'admin',      label: 'Admin' },
   { value: 'superadmin', label: 'Superadmin' }
 ];
