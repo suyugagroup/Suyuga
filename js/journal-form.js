@@ -59,6 +59,8 @@ const state = {
   isSuperadmin: false,
   // v11.183 — adm cabang: hanya akun Kas Depo cabangnya sendiri yang boleh
   // dipakai (ditegakkan juga di RPC create_journal_with_lock)
+  // v11.186 — ditambah: akun beban operasional cabang (lihat ADM_CABANG_BEBAN_CODES)
+  isAdmCabang: false,
   branchKasAccountId: null,
   branchName: '',
   perms: {
@@ -128,7 +130,9 @@ function currencyOptions(selected = BASE_CURRENCY) {
     catch (e) { console.warn('Gagal memuat direktori user:', e?.message || e); }
     // v11.183 — adm cabang: cari akun Kas Depo cabangnya sendiri supaya
     // akun kas cabang lain tidak bisa dipilih di dropdown akun.
+    // v11.186 — dropdown dibatasi juga ke akun beban operasional cabang.
     if (String(role || '').toLowerCase() === 'adm_cabang') {
+      state.isAdmCabang = true;
       await loadBranchKas();
     }
 
@@ -257,7 +261,9 @@ async function loadBranchKas() {
         ? (akunRow ? `${akunRow.code} ${akunRow.name}` : `akun #${state.branchKasAccountId}`)
         : 'belum dipetakan';
       note.innerHTML = `Cabang Anda: <b>${esc(state.branchName)}</b>. ` +
-        `Akun kas yang boleh dipakai: <b>${esc(akun)}</b> — akun kas cabang lain dinonaktifkan.`;
+        `Akun yang boleh dipakai: <b>${esc(akun)}</b> (Kas Depo cabang) dan akun ` +
+        `<b>beban operasional cabang</b>. Akun bank, kas lain, aktiva tetap, ` +
+        `modal/ekuitas, HPP, gaji/komisi, penyusutan, bunga/pajak terkunci.`;
       note.style.display = 'block';
     }
   } catch (err) {
@@ -265,11 +271,45 @@ async function loadBranchKas() {
   }
 }
 
-// Opsi akun untuk dropdown baris jurnal. Untuk adm cabang, akun kas
-// (grup 1-10xx) selain Kas Depo cabangnya ditandai + dinonaktifkan.
+// v11.186 — adm cabang: akun yang boleh dipilih = Kas Depo cabangnya sendiri +
+// akun beban operasional cabang. Daftar kode SAMA dengan SQL/suyuga-25
+// (public.adm_cabang_boleh_akun); RPC create_journal_with_lock tetap penjaga
+// terakhir, jadi kalau daftar di DB diubah, ubah juga daftar di sini.
+const ADM_CABANG_BEBAN_CODES = new Set([
+  '5-2002', // Biaya Transport dan Perjalanan Dinas
+  '5-2003', // Biaya Alat Tulis Kantor
+  '5-2005', // Biaya Foto Copy dan Percetakan
+  '5-2008', // Biaya Materai/Pos
+  '5-2009', // Biaya Pemeliharaan dan Perbaikan
+  '5-2013', // Biaya atas Pengiriman Barang
+  '5-2021', // Beban Umum dan Administrasi Lain-lain
+  '5-2030', // Beban Operasional Lain-lain
+  '5-2130', // Biaya Pengiriman Barang LOGISTIC
+  '5-2131', // Biaya Operasional Logistik
+  '5-2200', // Biaya Listrik, Air dan Telepon
+  '5-2300'  // Beban Operasional Lain
+]);
+
+function admCabangBolehAkun(a) {
+  if (!a) return false;
+  if (state.branchKasAccountId
+      && Number(a.id) === Number(state.branchKasAccountId)) return true;
+  return a.type === 'expense'
+    && ADM_CABANG_BEBAN_CODES.has(String(a.code || '').trim());
+}
+
+// Opsi akun untuk dropdown baris jurnal. Untuk adm cabang, hanya Kas Depo
+// cabangnya + beban operasional cabang yang ditampilkan (bank, aktiva tetap,
+// modal/ekuitas, HPP, gaji/komisi tidak muncul sama sekali).
 function accountOptionsHtml() {
   const kodeKas = a => /^1-10/.test(String(a.code || ''));
-  return state.accounts.map(a => {
+  const daftar = state.isAdmCabang
+    ? state.accounts.filter(admCabangBolehAkun)
+    : state.accounts;
+  if (state.isAdmCabang && !daftar.length) {
+    return '<option value="">(belum ada akun yang diizinkan — hubungi admin)</option>';
+  }
+  return daftar.map(a => {
     const milikSaya = state.branchKasAccountId
       && Number(a.id) === Number(state.branchKasAccountId);
     const kunci = state.branchKasAccountId && !milikSaya && kodeKas(a);
