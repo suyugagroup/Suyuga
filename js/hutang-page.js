@@ -1,11 +1,11 @@
-// js/hutang-page.js
+﻿// js/hutang-page.js
 import { supabase } from './supabase-client.js';
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess, canAccess } from './access.js';
 import { hasPermission, preloadPermissions } from './permissions.js';
 // v11.169 — format tanggal tampilan: dd-mmm-yyyy / dd-mm-yyyy (js/date-format.js)
 import { fmtTglMmm, fmtTglWaktu } from './date-format.js?v=11.175';
-import { agingHutang } from './reports.js?v=11.185';
+import { agingHutang } from './reports.js?v=11.189';
 import { getValasBookRate } from './bank-accounts.js';
 import {
   listPaymentPlans, addPaymentPlan, updatePaymentPlan,

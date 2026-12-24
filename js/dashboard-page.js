@@ -1,11 +1,12 @@
-// js/dashboard-page.js
+﻿// js/dashboard-page.js
 import './input-clear.js';
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess } from './access.js';
 import { preloadPermissions, hasPermission } from './permissions.js';
-import { dashboardBalances, bankBalanceSummary, plafonRkHutang, kasBalanceSummary, kasGroupedSummary } from './reports.js?v=11.185';
+import { dashboardBalances, bankBalanceSummary, plafonRkHutang, kasBalanceSummary, kasGroupedSummary } from './reports.js?v=11.189';
 // v11.182 — dashboard khusus role adm_cabang (SQL/suyuga-18-adm-cabang.sql)
-import { cabangDashboard } from './branches.js?v=11.185';
+// v11.189 — + pusatDashboard (role adm_pusat, SQL/suyuga-28-adm-pusat.sql)
+import { cabangDashboard, pusatDashboard } from './branches.js?v=11.189';
 // v11.182 — format tanggal tampilan (js/date-format.js)
 import { fmtTgl } from './date-format.js?v=11.175';
 import { supabase } from './supabase-client.js';
@@ -79,6 +80,7 @@ function toast(msg, isError = false) {
     else if (role === 'sales')        await renderSalesDashboard(cards);
     else if (role === 'kasir')        await renderKasirDashboard(cards);
     else if (role === 'adm_cabang')   await renderCabangDashboard(cards);
+    else if (role === 'adm_pusat')    await renderPusatDashboard(cards);   // v11.189
     else                              await renderFinanceDashboard(cards);
   } catch (err) {
     console.error('[dashboard init] error:', err);
@@ -822,6 +824,129 @@ async function renderCabangDashboard(container) {
       <a href="./sales-order.html" style="color:#5a1010;font-weight:600;text-decoration:none;">Buka Sales Order &rarr;</a>
       &nbsp;·&nbsp;
       <a href="./journal.html" style="color:#5a1010;font-weight:600;text-decoration:none;">Buka Jurnal &rarr;</a>
+    </div>`;
+}
+
+// ============================================================
+// DASHBOARD ADM PUSAT (role 'adm_pusat') — v11.189
+// ------------------------------------------------------------
+// Data dari RPC pusat_dashboard() (SQL/suyuga-28-adm-pusat.sql): ringkasan
+// SO + piutang per cabang DAN Pusat (SO tanpa cabang / piutang impor),
+// pelanggan dengan piutang terbesar (bahan follow-up), dan SO terbaru.
+// Semua angka dihitung di server; tidak ada otoritas kas/bank di sini.
+// ============================================================
+async function renderPusatDashboard(container) {
+  const d = await pusatDashboard();
+
+  if (d.ok === false) {
+    container.innerHTML = `
+      <div class="card" style="grid-column:1/-1;border-left:4px solid #b91c1c;">
+        <div style="font-size:13px;color:#b91c1c;">${esc(d.message || 'Data Adm Pusat belum tersedia.')}</div>
+      </div>`;
+    return;
+  }
+
+  const units = d.units || [];
+  const total = d.total || {};
+  const tSo   = total.so || {};
+  const tPiu  = total.piutang || {};
+  const top   = d.top_partners || [];
+  const soRec = d.so_recent || [];
+
+  const kartu = (label, nilai, warna = '#111827', sub = '') => `
+    <div class="card">
+      <div style="font-size:12px;color:#666;margin-bottom:6px;">${label}</div>
+      <div style="font-size:22px;font-weight:700;color:${warna};">${nilai}</div>
+      ${sub ? `<div style="font-size:11px;color:#6b7280;margin-top:6px;line-height:1.5;">${sub}</div>` : ''}
+    </div>`;
+
+  const barisUnit = units.map(u => {
+    const s = u.so || {};
+    const p = u.piutang || {};
+    const overdue = Number(p.overdue_idr || 0);
+    return `
+      <div class="journal-list-item">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div>
+            <b>${esc(u.name || '-')}</b>
+            <span style="font-size:11px;color:#9ca3af;font-weight:600;">${esc(u.code || '')}</span><br>
+            <span style="font-size:12px;color:#374151;">
+              SO: <b>${Number(s.total || 0).toLocaleString('id-ID')}</b>
+              (draft ${Number(s.draft || 0).toLocaleString('id-ID')} ·
+               pending ${Number(s.pending || 0).toLocaleString('id-ID')} ·
+               disetujui ${Number(s.approved || 0).toLocaleString('id-ID')})
+            </span>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:700;color:${Number(p.total_idr || 0) > 0 ? '#dc2626' : '#065f46'};">${fmtShort(p.total_idr)}</div>
+            <div style="font-size:11px;color:${overdue > 0 ? '#b91c1c' : '#6b7280'};">
+              ${Number(p.count || 0).toLocaleString('id-ID')} invoice · jatuh tempo ${fmtShort(overdue)}
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+
+  const daftarTop = top.length ? top.map(x => `
+      <div class="journal-list-item">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div>
+            <span style="font-size:13px;">${esc(x.partner_name || '-')}</span>
+            <br><span style="font-size:11px;color:#6b7280;">${Number(x.jumlah || 0).toLocaleString('id-ID')} invoice belum lunas</span>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:700;color:#dc2626;">${fmtShort(x.sisa)}</div>
+            <div style="font-size:11px;color:${Number(x.overdue || 0) > 0 ? '#b91c1c' : '#6b7280'};">jatuh tempo ${fmtShort(x.overdue)}</div>
+          </div>
+        </div>
+      </div>`).join('')
+    : '<div style="color:#9ca3af;font-size:13px;">Tidak ada piutang terbuka.</div>';
+
+  const daftarSo = soRec.length ? soRec.map(x => `
+      <div class="journal-list-item">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div>
+            <b>${esc(x.so_no || '-')}</b> ${soStatusBadge(x.status)}
+            <br><span style="font-size:13px;">${esc(x.partner_name || '')}</span>
+            <br><span style="font-size:11px;color:#6b7280;">Cabang: <b>${esc(x.branch_name || 'Pusat')}</b></span>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:700;">${fmtShort(x.grand_total)}</div>
+            <div style="font-size:11px;color:#6b7280;">${esc(fmtTgl(x.so_date))}</div>
+          </div>
+        </div>
+      </div>`).join('')
+    : '<div style="color:#9ca3af;font-size:13px;">Belum ada sales order.</div>';
+
+  container.innerHTML = `
+    <div class="card" style="grid-column:1/-1;border-left:4px solid #dc2626;">
+      <div style="font-size:12px;color:#666;margin-bottom:4px;">Unit</div>
+      <div style="font-size:20px;font-weight:700;color:#111827;">Adm Pusat</div>
+      <div style="font-size:11px;color:#6b7280;margin-top:6px;line-height:1.5;">
+        Angka di bawah mencakup <b>Pusat</b> dan <b>seluruh cabang</b>. Piutang per
+        cabang memuat invoice dari Sales Order; invoice impor lama belum punya
+        keterangan cabang sehingga masuk kelompok Pusat.
+      </div>
+    </div>
+    ${judulKelompok('Total Gabungan')}
+    ${kartu('Piutang Berjalan', fmtShort(tPiu.total_idr), '#111827',
+      `${Number(tPiu.count || 0).toLocaleString('id-ID')} invoice belum lunas<br>
+       Jatuh tempo: <strong style="color:${Number(tPiu.overdue_idr || 0) > 0 ? '#b91c1c' : '#6b7280'};">${fmtShort(tPiu.overdue_idr)}</strong>`)}
+    ${kartu('Sales Order', `${Number(tSo.total || 0).toLocaleString('id-ID')}`, '#111827',
+      `Draft: <strong>${Number(tSo.draft || 0).toLocaleString('id-ID')}</strong> ·
+       Menunggu approval: <strong>${Number(tSo.pending || 0).toLocaleString('id-ID')}</strong><br>
+       Nilai disetujui: <strong>${fmtShort(tSo.nilai_approved)}</strong>`)}
+    ${kartu('Jumlah Unit', `${units.length}`, '#111827', 'Pusat + cabang aktif')}
+    ${judulKelompok('Piutang & Sales Order per Cabang')}
+    <div class="card" style="grid-column:1/-1;">${barisUnit || '<div style="color:#9ca3af;font-size:13px;">Belum ada cabang.</div>'}</div>
+    ${judulKelompok('Pelanggan dengan Piutang Terbesar (follow-up)')}
+    <div class="card" style="grid-column:1/-1;">${daftarTop}</div>
+    ${judulKelompok('Sales Order Terbaru')}
+    <div class="card" style="grid-column:1/-1;">${daftarSo}</div>
+    <div style="grid-column:1/-1;text-align:right;font-size:12px;">
+      <a href="./sales-order.html" style="color:#5a1010;font-weight:600;text-decoration:none;">Buka Sales Order &rarr;</a>
+      &nbsp;·&nbsp;
+      <a href="./piutang.html" style="color:#5a1010;font-weight:600;text-decoration:none;">Buka Piutang &rarr;</a>
     </div>`;
 }
 

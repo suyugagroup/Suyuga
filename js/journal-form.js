@@ -1,8 +1,8 @@
-// js/journal-form.js
+﻿// js/journal-form.js
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess, canAccess, getMyBranch } from './access.js';
 // v11.183 — master cabang (untuk membatasi akun Kas Depo milik adm cabang)
-import { listBranches } from './branches.js?v=11.185';
+import { listBranches } from './branches.js?v=11.189';
 import { hasPermission } from './permissions.js';
 import { listAccounts } from './accounts.js';
 import { listPartners } from './partners.js';
@@ -12,7 +12,7 @@ import {
   getJournal, updateJournal, reverseJournal, deleteJournal,
   pickHeaderCurrency, findPaymentJournalLinks
 } from './journals.js?v=11.113.1';
-import { getProfileDirectory } from './users.js?v=11.185';
+import { getProfileDirectory } from './users.js?v=11.189';
 import { supabase } from './supabase-client.js';
 // v11.169 — format tanggal tampilan: dd-mm-yyyy (lihat js/date-format.js)
 import { fmtTgl, tglKeIso } from './date-format.js?v=11.175';

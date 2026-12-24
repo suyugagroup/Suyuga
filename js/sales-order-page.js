@@ -10,6 +10,10 @@ import { listItems } from './items.js';
 // Pengaturan → tab "Sales ↔ Pelanggan"; di halaman ini hanya dipakai untuk
 // MEMBACA relasi (membatasi dropdown pelanggan milik role sales).
 import { listSalesPartnerLinks } from './sales-partners.js';
+// v11.189 — master cabang untuk dropdown "Cabang" (khusus role adm_pusat;
+// SQL/suyuga-28-adm-pusat.sql). setSOBranch diimpor dinamis (lihat
+// simpanCabangSO) mengikuti pola setSOShipAddress.
+import { listBranches } from './branches.js?v=11.189';
 import {
   createSO, editSO, submitSO, cancelSO, getSO, listSOs, getPriceForItem
 } from './sales-order.js';
@@ -83,7 +87,10 @@ import { fmtTglMmm } from './date-format.js?v=11.175';
 // set_so_ppn_included SESUDAH draft tersimpan (SQL-v11.137). Semua angka PPN
 // final tetap dihitung so_recalc_totals() saat submit approval, sehingga
 // form hanya menampilkan pratinjau dengan rumus yang sama.
-const BUILD = 'v11.183';
+// v11.189 — Adm Pusat (adm_pusat): dropdown CABANG di form SO. SO Pusat =
+// tanpa cabang (branch_id NULL); cabang dipilih per SO. Batas hak tetap di
+// server (RPC set_so_branch + trigger trg_sales_orders_set_branch).
+const BUILD = 'v11.189';
 document.body.dataset.build = BUILD;
 console.log('[sales-order-page] build', BUILD);
 
@@ -97,6 +104,11 @@ const state = {
   shipAddresses: [],        // v11.93.1 — lokasi kirim pelanggan yang dipilih
   shipAddrPartnerId: null,  // v11.93.1 — pemilik daftar shipAddresses di atas
   shipAddrOriginal: null,   // v11.93.1 — ship_addr_id SO saat dibuka (Ubah)
+  // v11.189 — cabang SO (hanya role adm_pusat; NULL = Pusat)
+  canPickBranch: false,     // true hanya untuk role adm_pusat
+  branches: [],             // daftar cabang (master branches)
+  branchesById: {},
+  branchOriginal: null,     // branch_id SO saat dibuka (Ubah)
   items: [],
   itemsById: {},
   itemOptions: [],          // v11.166 — opsi dropdown item (nama asli saja)
@@ -325,6 +337,9 @@ function updatePackHint(tr) {
   state.perms.edit   = await hasPermission('sales.order.edit');
   state.perms.submit = await hasPermission('sales.order.submit');
   state.perms.cancel = await hasPermission('sales.order.cancel');
+
+  // v11.189 — dropdown Cabang untuk Adm Pusat (baris #branchRow di form SO).
+  await siapkanPilihCabang();
 
   // v11.88 — panel Kelola Pelanggan & Relasi Sales DIHAPUS dari halaman ini
   // (fiturnya ada di Pengaturan → tab "Sales ↔ Pelanggan"). Relasi tetap
@@ -664,6 +679,71 @@ async function simpanPpnIncluded(soId, ppnIncluded) {
     return true;
   } catch (err) {
     toast('SO tersimpan, tetapi perlakuan PPN (include PPN) gagal disimpan: '
+      + (err?.message || err), true);
+    return false;
+  }
+}
+
+// ============================================================
+// v11.189 — CABANG SO (khusus role adm_pusat)
+// ------------------------------------------------------------
+// Pemilik: "Ada penjualan di Pusat, ada di cabang. Adm Pusat mengelola
+// penjualan & piutang Pusat, tetapi juga bisa membantu cabang." Karena itu
+// adm_pusat memilih cabang PER SO di form ini; pilihan "Pusat" = branch_id
+// NULL. Disimpan lewat RPC set_so_branch SESUDAH draft tersimpan (sama seperti
+// lokasi kirim & perlakuan PPN). Role lain tidak melihat dropdown ini dan
+// ditolak server (RPC + trigger trg_sales_orders_set_branch).
+// ============================================================
+async function siapkanPilihCabang() {
+  const row = document.getElementById('branchRow');
+  const sel = document.getElementById('soBranch');
+  if (!row || !sel) return;
+
+  state.canPickBranch = String(state.role || '').toLowerCase() === 'adm_pusat';
+  if (!state.canPickBranch) { row.style.display = 'none'; return; }
+
+  let semua = [];
+  try {
+    semua = await listBranches({ activeOnly: false });
+  } catch (err) {
+    console.warn('[sales-order-page] listBranches:', err?.message || err);
+  }
+  state.branches = semua.filter(b => b.is_active !== false);
+  state.branchesById = Object.fromEntries(semua.map(b => [String(b.id), b]));
+  renderBranchOptions();
+  row.style.display = '';
+}
+
+// Bangun ulang opsi dropdown cabang (Pusat + cabang aktif). Pilihan aktif
+// dipertahankan; cabang yang sudah non-aktif tetap bisa tampil bila SO lama
+// memakainya (lihat onEdit).
+function renderBranchOptions() {
+  const sel = document.getElementById('soBranch');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">Pusat (tanpa cabang)</option>' +
+    state.branches.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+}
+
+// Nama unit SO untuk daftar SO: "Pusat" bila branch_id kosong.
+function branchNameOf(branchId) {
+  if (!branchId) return 'Pusat';
+  const b = state.branchesById[String(branchId)];
+  return (b && b.name) ? b.name : `Cabang #${branchId}`;
+}
+
+// Pembungkus RPC set_so_branch. Kegagalan di sini TIDAK membatalkan draft yang
+// sudah tersimpan (SO tetap ada; hanya cabangnya belum berubah).
+async function simpanCabangSO(soId, branchId) {
+  try {
+    const mod = await import('./sales-order.js');
+    if (typeof mod.setSOBranch !== 'function') {
+      throw new Error('js/sales-order.js di server masih versi lama '
+        + '(belum ada setSOBranch). Deploy ulang file js/sales-order.js.');
+    }
+    await mod.setSOBranch(soId, branchId);
+    return true;
+  } catch (err) {
+    toast('SO tersimpan, tetapi cabang gagal disimpan: '
       + (err?.message || err), true);
     return false;
   }
@@ -1344,6 +1424,11 @@ function resetForm() {
   const shipNote = document.getElementById('soShipAddrNote');
   if (shipNote) shipNote.textContent = '';
 
+  // v11.189 — cabang SO kembali ke Pusat (default Adm Pusat).
+  const branchSelReset = document.getElementById('soBranch');
+  if (branchSelReset) branchSelReset.value = '';
+  state.branchOriginal = null;
+
   // v11.125 — kembalikan ke IDR (kurs dinonaktifkan lagi).
   // v11.131 — perlakuan PPN kembali ke "Kena PPN (normal)".
   // form.reset() sudah memilih opsi pertama (IDR & PPN normal).
@@ -1451,12 +1536,29 @@ async function onSubmit(e) {
           state.shipAddrOriginal = shipId;
         }
       }
+      // v11.189 — cabang SO (adm_pusat). Hanya dipanggil bila berubah.
+      if (state.canPickBranch) {
+        const brSelEdit = document.getElementById('soBranch');
+        const brId = (brSelEdit && brSelEdit.value) ? Number(brSelEdit.value) : null;
+        if (brId !== (state.branchOriginal ?? null)) {
+          if (await simpanCabangSO(state.editingId, brId)) {
+            state.branchOriginal = brId;
+          }
+        }
+      }
       toast('✓ SO diupdate');
     } else {
       const result = await createSO(payload);
       // v11.137 — tanda harga include PPN. RPC menolak bila SO non-PPN.
       await simpanPpnIncluded(result.id, isIncludePpn());
       if (shipId) await simpanLokasiKirim(result.id, shipId);
+      // v11.189 — cabang SO (adm_pusat). SO baru tanpa pilihan = sudah Pusat,
+      // jadi RPC hanya dipanggil bila memilih cabang.
+      if (state.canPickBranch) {
+        const brSelBaru = document.getElementById('soBranch');
+        const brIdBaru = (brSelBaru && brSelBaru.value) ? Number(brSelBaru.value) : null;
+        if (brIdBaru) await simpanCabangSO(result.id, brIdBaru);
+      }
       toast(`✓ SO ${result.so_no} dibuat (draft)`);
     }
     resetForm();
@@ -1521,6 +1623,9 @@ async function renderSOList() {
             <div>
               <b>${esc(so.so_no)}</b> ${statusBadge(so.status)}${includePpnBadge(so)}${nonPpnBadge(so)}<br>
               <span style="font-size:13px;">${esc(so.partners?.name || '')}</span><br>
+              ${state.canPickBranch
+                ? `<span style="font-size:11px;color:#6b7280;">Cabang: <b>${esc(branchNameOf(so.branch_id))}</b></span><br>`
+                : ''}
               <span style="font-size:11px;color:#6b7280;">
                 Jatuh tempo: ${terms} hari · Due: ${fmtDate(dueDate)}
               </span>
@@ -1583,6 +1688,23 @@ async function onEdit(soId) {
     }
     f.description.value = so.description || '';
     f.payment_terms_days.value = String(so.payment_terms_days ?? 30);
+
+    // v11.189 — cabang SO draft (adm_pusat). NULL = Pusat. Cabang yang sudah
+    // non-aktif ditambahkan sebagai opsi supaya draft lama tetap bisa dibuka.
+    if (state.canPickBranch) {
+      const brSelEdit = document.getElementById('soBranch');
+      if (brSelEdit) {
+        const val = so.branch_id ? String(so.branch_id) : '';
+        if (val && ![...brSelEdit.options].some(o => o.value === val)) {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = `${branchNameOf(so.branch_id)} (non-aktif)`;
+          brSelEdit.appendChild(opt);
+        }
+        brSelEdit.value = val;
+        state.branchOriginal = so.branch_id ? Number(so.branch_id) : null;
+      }
+    }
 
     // v11.124 — mata uang & kurs yang tersimpan pada draft.
     // SO lama (sebelum SQL-v11.120) tidak punya kolom ini → dianggap IDR.

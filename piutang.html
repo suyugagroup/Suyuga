@@ -163,6 +163,13 @@
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
           <input type="text" id="soSearch" class="input" placeholder="Cari invoice / SO / DO / partner..." style="flex:1;min-width:200px;">
+          <!-- v11.189 — FILTER CABANG (piutang per cabang / Pusat). Opsi cabang
+               diisi js/piutang-page.js (fillBranchFilter) dari master branches.
+               "Pusat (tanpa cabang)" = SO/invoice dengan branch_id NULL. -->
+          <select id="soBranchFilter" class="input" style="max-width:180px;" title="Saring piutang per cabang / Pusat">
+            <option value="">Semua cabang</option>
+            <option value="pusat">Pusat (tanpa cabang)</option>
+          </select>
           <select id="soStatus" class="input" style="max-width:140px;">
             <option value="">Semua status</option>
             <option value="posted">Posted</option>
@@ -184,6 +191,8 @@
                 <th title="Nomor urut SO/invoice (4 digit). Dipakai agar tidak menyesatkan bila nomor DO lama berbeda.">No. Urut SO</th>
                 <th>DO</th>
                 <th>Partner</th>
+                <!-- v11.189 — kolom Cabang: nama cabang SO, atau "Pusat" bila SO tanpa cabang -->
+                <th>Cabang</th>
                 <th>Tanggal</th>
                 <th>Jatuh Tempo</th>
                 <th class="num">Total</th>
@@ -195,7 +204,7 @@
               </tr>
             </thead>
             <tbody id="tbody-so-invoices">
-              <tr><td colspan="13" style="text-align:center;color:#9ca3af;padding:16px;">Pilih tab Invoice Baru untuk memuat.</td></tr>
+              <tr><td colspan="14" style="text-align:center;color:#9ca3af;padding:16px;">Pilih tab Invoice Baru untuk memuat.</td></tr>
             </tbody>
           </table>
         </div>
@@ -422,6 +431,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="./js/piutang-page.js?v=11.185"></script>
+  <script type="module" src="./js/piutang-page.js?v=11.189"></script>
 </body>
 </html>

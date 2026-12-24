@@ -93,3 +93,21 @@ export async function cabangDashboard() {
   }
   return data || {};
 }
+
+/**
+ * v11.189 — Data dashboard khusus role adm_pusat (RPC pusat_dashboard,
+ * SQL/suyuga-28-adm-pusat.sql). Ringkasan SO + piutang per cabang & Pusat,
+ * top pelanggan berpiutang (bahan follow-up), dan SO terbaru.
+ * @returns {Promise<{ok:boolean, units:Array, total:object,
+ *   top_partners:Array, so_recent:Array}>}
+ */
+export async function pusatDashboard() {
+  const { data, error } = await supabase.rpc('pusat_dashboard');
+  if (error) {
+    if (rpcBelumAda(error)) {
+      throw new Error('Fitur Adm Pusat belum aktif di server (SQL/suyuga-28-adm-pusat.sql belum dijalankan).');
+    }
+    throw error;
+  }
+  return data || {};
+}

@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sales Order — Suyuga Accounting</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>📝</text></svg>">
   <link rel="stylesheet" href="./css/style.css?v=11.184">
 </head>
 <body>
@@ -52,6 +53,17 @@
               <option value="45">45 hari</option>
               <option value="60">60 hari</option>
               <option value="90">90 hari</option>
+            </select>
+          </div>
+          <!-- v11.189 — CABANG SO (khusus role Adm Pusat; SQL/suyuga-28-adm-pusat.sql).
+               "Pusat (tanpa cabang)" = SO milik Pusat (branch_id NULL).
+               Baris ini disembunyikan untuk role lain (js/sales-order-page.js
+               siapkanPilihCabang) dan server menolak role lain di RPC
+               set_so_branch / trigger trg_sales_orders_set_branch. -->
+          <div class="form-row" id="branchRow" style="display:none;">
+            <label for="soBranch">Cabang</label>
+            <select name="branch_id" id="soBranch">
+              <option value="">Pusat (tanpa cabang)</option>
             </select>
           </div>
           <!-- v11.125 — MATA UANG SO (SQL-v11.120 / v11.122)
@@ -397,6 +409,6 @@
     }
   </style>
 
-  <script type="module" src="./js/sales-order-page.js?v=11.185"></script>
+  <script type="module" src="./js/sales-order-page.js?v=11.189"></script>
 </body>
 </html>

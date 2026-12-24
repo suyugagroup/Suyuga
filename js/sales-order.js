@@ -155,6 +155,24 @@ export async function editSO(soId, {
 }
 
 // ============================================================
+// CABANG SO — khusus Adm Pusat (v11.189, SQL/suyuga-28-adm-pusat.sql)
+// ------------------------------------------------------------
+// Dipanggil form SO SESUDAH draft tersimpan (pola sama dengan
+// setSOShipAddress / setSOPpnIncluded): create_sales_order / edit_sales_order
+// tidak punya parameter cabang. branchId null = Pusat (tanpa cabang).
+// RPC set_so_branch menolak role selain adm_pusat/admin/superadmin dan
+// menolak SO yang bukan draft.
+// ============================================================
+export async function setSOBranch(soId, branchId) {
+  const kosong = branchId === null || branchId === undefined || branchId === '';
+  const { error } = await supabase.rpc('set_so_branch', {
+    p_so_id: Number(soId),
+    p_branch_id: kosong ? null : Number(branchId)
+  });
+  if (error) throw error;
+}
+
+// ============================================================
 // SUBMIT
 // ============================================================
 export async function submitSO(soId) {

@@ -1,4 +1,4 @@
-// js/reports-page.js
+﻿// js/reports-page.js
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess, canAccess } from './access.js';
 import { hasPermission } from './permissions.js';
@@ -6,7 +6,7 @@ import {
   trialBalance, cashflow, agingPiutang, agingHutang,
   salesReport, labaRugi, neraca,
   ledgerAccountList, ledgerByAccount
-} from './reports.js?v=11.185';
+} from './reports.js?v=11.189';
 // v11.34 — hapus cepat jurnal dari Buku Besar (khusus superadmin).
 // Fungsi data layer ini sama dengan yang dipakai halaman Jurnal
 // (RPC delete_journal_with_lock, guard periode di server).

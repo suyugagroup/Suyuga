@@ -1,4 +1,4 @@
-// js/profile-chip.js
+﻿// js/profile-chip.js
 // ============================================================================
 // v11.148 — IKON PROFIL DI TOPBAR (tepat di sebelah kiri tombol "Keluar")
 // ----------------------------------------------------------------------------
@@ -27,7 +27,7 @@
 //   * Teks Bahasa Indonesia, tanggal dd/mm/yyyy (aturan proyek).
 // ============================================================================
 
-import { updateUser, setUserEmail, AVAILABLE_ROLES } from './users.js?v=11.185';
+import { updateUser, setUserEmail, AVAILABLE_ROLES } from './users.js?v=11.189';
 // v11.169 — format tanggal tampilan: dd-mm-yyyy / dd-mm-yyyy HH:MM (js/date-format.js)
 import { fmtTgl, fmtTglWaktu } from './date-format.js?v=11.175';
 
@@ -47,6 +47,7 @@ const ROLE_LABEL = {
   finance: 'Finance',
   supervisor: 'Supervisor',
   adm_cabang: 'Adm Cabang',
+  adm_pusat: 'Adm Pusat',     // v11.189 — SQL/suyuga-28-adm-pusat.sql
   admin: 'Admin',
   superadmin: 'Superadmin'
 };

@@ -128,12 +128,22 @@ function escHtml(s) {
  * v11.183 — tampilkan nama cabang pemakai pada elemen catatan halaman
  * (mis. #branchNote di sales-order.html / piutang.html / journal.html).
  * Hanya untuk role 'adm_cabang'; role lain elemen dibiarkan tersembunyi.
+ * v11.189 — role 'adm_pusat' (Adm Pusat): catatan bahwa data Pusat + semua
+ * cabang ditampilkan (SQL/suyuga-28-adm-pusat.sql).
  * @returns {Promise<{id:number,code:string,name:string}|null>}
  */
 export async function tampilCatatanCabang(elId, role = null) {
   const el = document.getElementById(elId);
   if (!el) return null;
   const r = role || await getCurrentRole();
+  if (String(r || '').toLowerCase() === 'adm_pusat') {
+    el.innerHTML = 'Akun <b>Adm Pusat</b>: penjualan &amp; piutang <b>Pusat</b> dan ' +
+      '<b>semua cabang</b> ditampilkan. Saat membuat Sales Order, pilih cabangnya di ' +
+      'form SO (pilihan <b>Pusat</b> = tanpa cabang). Anda juga boleh membantu cabang ' +
+      'mengelola draft SO-nya.';
+    el.style.display = 'block';
+    return null;
+  }
   if (String(r || '').toLowerCase() !== 'adm_cabang') return null;
 
   const b = await getMyBranch();

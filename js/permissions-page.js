@@ -1,9 +1,9 @@
-// js/permissions-page.js
+﻿// js/permissions-page.js
 import {
   listPermissions, listRolePermissions, setRolePermission,
   listUserPermissions, setUserPermission
 } from './permissions.js';
-import { listUsers } from './users.js?v=11.185';
+import { listUsers } from './users.js?v=11.189';
 import { getCurrentRole } from './auth.js';
 
 function toast(msg, isError = false) {
@@ -19,7 +19,8 @@ function esc(s) {
 }
 
 // v11.182 — tambah adm_cabang (adm cabang)
-const ROLES = ['viewer','sales','kasir','gudang','finance','supervisor','adm_cabang','admin','superadmin'];
+// v11.189 — tambah adm_pusat (adm pusat) — SQL/suyuga-28-adm-pusat.sql
+const ROLES = ['viewer','sales','kasir','gudang','finance','supervisor','adm_cabang','adm_pusat','admin','superadmin'];
 
 // ============================================================
 // KUNCI "ADMIN ONLY" — samakan dengan fungsi public.is_admin_only_permission()
@@ -62,6 +63,10 @@ const SALES_SO_PERMS = new Set(['sales.order.edit']);
 // (sales.order.cancel) & nama tampil custom TIDAK boleh. Sama dengan
 // SQL/suyuga-22-adm-cabang-rendah.sql (public.trg_admin_only_permission_guard).
 const ADM_CABANG_SO_PERMS = new Set(['sales.order.edit']);
+// v11.189 — Adm Pusat (adm_pusat) juga role rendah: pengecualiannya HANYA
+// 'sales.order.edit' (edit draft SO). Sama dengan SQL/suyuga-28-adm-pusat.sql
+// (public.trg_admin_only_permission_guard). Membatalkan SO TIDAK boleh.
+const ADM_PUSAT_SO_PERMS = new Set(['sales.order.edit']);
 
 // v11.166 — izin untuk fitur yang SUDAH DIHENTIKAN ("nama lain di dokumen
 // penjualan": alias di SO & Edit Nama di DO). Barisnya di tabel `permissions`
@@ -74,7 +79,8 @@ const isLockedForRole = (role, key) =>
   ADMIN_ONLY_PERMS.has(key) && !ADMIN_ROLES.includes(role) &&
   !(role === 'supervisor' && SUPERVISOR_SO_PERMS.has(key)) &&
   !(role === 'sales' && SALES_SO_PERMS.has(key)) &&
-  !(role === 'adm_cabang' && ADM_CABANG_SO_PERMS.has(key));
+  !(role === 'adm_cabang' && ADM_CABANG_SO_PERMS.has(key)) &&
+  !(role === 'adm_pusat' && ADM_PUSAT_SO_PERMS.has(key));
 
 let permissions = [];
 let rolePermMap = {};   // { 'role|perm': true }

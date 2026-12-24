@@ -1,17 +1,20 @@
-// js/piutang-page.js
+﻿// js/piutang-page.js
 import { supabase } from './supabase-client.js';
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess, canAccess, tampilCatatanCabang } from './access.js';
 import { hasPermission, hasAnyPermission, preloadPermissions } from './permissions.js';
 // v11.169 — format tanggal tampilan: dd-mmm-yyyy / dd-mm-yyyy (js/date-format.js)
 import { fmtTglMmm, fmtTglWaktu } from './date-format.js?v=11.175';
-import { agingPiutang } from './reports.js?v=11.185';
+import { agingPiutang } from './reports.js?v=11.189';
+// v11.189 — master cabang untuk filter Cabang di tab "Invoice Baru"
+// (SQL/suyuga-28-adm-pusat.sql; piutang per cabang + Piutang Pusat).
+import { listBranches } from './branches.js?v=11.189';
 // v11.90 — form mini "Tambah Pelanggan Baru" (finance & supervisor).
 import { mountQuickAddPartner } from './partner-quick-add.js?v=11.177';
 
 // Penanda build: muncul di console + atribut <body data-build>.
 // Dipakai untuk memastikan browser TIDAK memuat versi lama dari cache.
-const BUILD = 'v11.184';
+const BUILD = 'v11.189';
 document.body.dataset.build = BUILD;
 console.info('[piutang-page] build ' + BUILD +
   ' — v11.90: tombol "+ Pelanggan Baru" (finance/supervisor; Master tetap admin)' +
@@ -31,7 +34,9 @@ console.info('[piutang-page] build ' + BUILD +
   ' · v11.166: select baris invoice lama tidak lagi mengambil items.nama_jual' +
   ' (fitur nama di dokumen jual dihentikan; nama tampil = items.name)' +
   ' · v11.184: Adm Cabang hanya melihat tab Invoice Baru (piutang cabang);' +
-  ' tab historis (Invoice Lama/Pembayaran/Aging/Komisi) disembunyikan');
+  ' tab historis (Invoice Lama/Pembayaran/Aging/Komisi) disembunyikan' +
+  ' · v11.189: kolom + filter CABANG di tab Invoice Baru (piutang per cabang' +
+  ' & Piutang Pusat; SQL/suyuga-28-adm-pusat.sql)');
 
 
 // ============================================================
@@ -131,7 +136,8 @@ const state = {
   // v11.108.1 — tab "Invoice Baru" (invoice penjualan dari SO/DO)
   canViewSoInvoice: false,
   canNoteInvoice: false,      // v11.136 — tulis catatan invoice (invoice.note)
-  soFilters: { search: '', status: '', from: '', to: '' },
+  // v11.189 — branch: '' = semua, 'pusat' = tanpa cabang (Pusat), atau id cabang
+  soFilters: { search: '', status: '', from: '', to: '', branch: '' },
   payFilters: { search: '', from: '', to: '' },
   payInvoicesCache: [],
   selectedInvoice: null,
@@ -194,6 +200,26 @@ async function loadFilterOptions() {
     selS.appendChild(opt);
   });
   if (prevSales) selS.value = prevSales;
+
+  // v11.189 — filter cabang tab Invoice Baru (piutang per cabang / Pusat).
+  await fillBranchFilter();
+}
+
+// v11.189 — opsi filter Cabang: Semua cabang · Pusat (tanpa cabang) · tiap cabang.
+async function fillBranchFilter() {
+  const sel = document.getElementById('soBranchFilter');
+  if (!sel) return;
+  let branches = [];
+  try {
+    branches = await listBranches({ activeOnly: false });
+  } catch (err) {
+    console.warn('[piutang-page] listBranches:', err?.message || err);
+  }
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">Semua cabang</option>' +
+    '<option value="pusat">Pusat (tanpa cabang)</option>' +
+    branches.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  if (prev) sel.value = prev;
 }
 
 // v11.90 — daftar pelanggan untuk filter. Dipisah supaya bisa dimuat ulang
@@ -1286,7 +1312,8 @@ function bindFilters() {
 // cetak memakai halaman invoice-print.html?id=<so_id>.
 // ============================================================
 const SO_PAGE_LIMIT = 500;
-const SO_COLSPAN = 13;
+// v11.189 — 13 -> 14 kolom (tambah kolom "Cabang")
+const SO_COLSPAN = 14;
 
 // v11.112 — nomor urut SO/invoice (4 digit terakhir).
 // Nomor DO LAMA memakai counter terpisah (do_seq) sehingga bisa berbeda dari
@@ -1305,7 +1332,7 @@ async function loadSoInvoices() {
   const f = state.soFilters;
   let q = supabase
     .from('v_sales_invoice')
-    .select('id, invoice_no, so_id, so_no, do_no, partner_name, dev_date, due_date, total_idr, paid_idr, sisa_idr, status, journal_no, hist_id', { count: 'exact' })
+    .select('id, invoice_no, so_id, so_no, do_no, partner_name, dev_date, due_date, total_idr, paid_idr, sisa_idr, status, journal_no, hist_id, branch_id, branch_name', { count: 'exact' })
     .order('dev_date', { ascending: false })
     .order('invoice_no', { ascending: false })
     .limit(SO_PAGE_LIMIT);
@@ -1317,6 +1344,9 @@ async function loadSoInvoices() {
   if (f.status) q = q.eq('status', f.status);
   if (f.from)   q = q.gte('dev_date', f.from);
   if (f.to)     q = q.lte('dev_date', f.to);
+  // v11.189 — filter cabang: 'pusat' = tanpa cabang (branch_id NULL)
+  if (f.branch === 'pusat') q = q.is('branch_id', null);
+  else if (f.branch)        q = q.eq('branch_id', Number(f.branch));
 
   const { data, error, count } = await q;
   if (error) {
@@ -1367,6 +1397,7 @@ function renderSoInvoices(rows) {
       <td data-label="DO" style="font-family:monospace;font-size:12px;"
           title="Nomor DO. DO lama memakai counter terpisah dari SO (lihat kolom No. Urut SO).">${esc(r.do_no || '—')}</td>
       <td data-label="Partner">${esc(r.partner_name || '—')}</td>
+      <td data-label="Cabang">${esc(r.branch_name || 'Pusat')}</td>
       <td data-label="Tanggal">${fmtDate(r.dev_date)}</td>
       <td data-label="Jatuh Tempo">${fmtDate(r.due_date)}</td>
       <td data-label="Total" class="num">${fmt(r.total_idr)}</td>
@@ -1524,6 +1555,14 @@ function bindSoFilters() {
     state.soFilters.status = document.getElementById('soStatus').value;
     reload();
   });
+  // v11.189 — filter cabang (piutang per cabang / Pusat)
+  const brFilter = document.getElementById('soBranchFilter');
+  if (brFilter) {
+    brFilter.addEventListener('change', () => {
+      state.soFilters.branch = brFilter.value;
+      reload();
+    });
+  }
   document.getElementById('soFrom').addEventListener('change', () => {
     state.soFilters.from = document.getElementById('soFrom').value;
     reload();
@@ -1533,9 +1572,10 @@ function bindSoFilters() {
     reload();
   });
   document.getElementById('soResetBtn').addEventListener('click', () => {
-    state.soFilters = { search: '', status: '', from: '', to: '' };
-    ['soSearch', 'soStatus', 'soFrom', 'soTo'].forEach(id => {
-      document.getElementById(id).value = '';
+    state.soFilters = { search: '', status: '', from: '', to: '', branch: '' };
+    ['soSearch', 'soStatus', 'soFrom', 'soTo', 'soBranchFilter'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
     });
     reload();
   });
@@ -1546,14 +1586,15 @@ async function exportSoInvoices() {
   if (!state.canExport) { toast('Tidak ada akses export', true); return; }
   const { data, error } = await supabase
     .from('v_sales_invoice')
-    .select('invoice_no, so_no, do_no, partner_name, dev_date, due_date, total_idr, paid_idr, sisa_idr, status, journal_no')
+    .select('invoice_no, so_no, do_no, partner_name, branch_name, dev_date, due_date, total_idr, paid_idr, sisa_idr, status, journal_no')
     .order('dev_date', { ascending: false })
     .limit(5000);
   if (error) { toast('Gagal export: ' + error.message, true); return; }
-  const headers = ['invoice_no', 'so_no', 'urut_so', 'do_no', 'partner', 'dev_date', 'due_date',
+  const headers = ['invoice_no', 'so_no', 'urut_so', 'do_no', 'partner', 'cabang', 'dev_date', 'due_date',
                    'total_idr', 'paid_idr', 'sisa_idr', 'status', 'journal_no'];
   const rows = (data || []).map(r => [
-    r.invoice_no, r.so_no, urutDokumen(r.so_no || r.invoice_no), r.do_no, r.partner_name, r.dev_date, r.due_date,
+    r.invoice_no, r.so_no, urutDokumen(r.so_no || r.invoice_no), r.do_no, r.partner_name, r.branch_name || 'Pusat',
+    r.dev_date, r.due_date,
     r.total_idr, r.paid_idr, r.sisa_idr, r.status, r.journal_no
   ]);
   const ts = new Date().toISOString().slice(0, 10).replace(/-/g, '');

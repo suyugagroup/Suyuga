@@ -217,6 +217,9 @@ export const AVAILABLE_ROLES = [
   { value: 'supervisor', label: 'Supervisor' },
   // v11.182 — adm cabang: hanya melihat/menjurnal cabangnya sendiri
   { value: 'adm_cabang', label: 'Adm Cabang' },
+  // v11.189 — adm pusat: penjualan & piutang Pusat + boleh membantu semua
+  // cabang (SQL/suyuga-28-adm-pusat.sql). Tanpa otoritas kas/bank/jurnal.
+  { value: 'adm_pusat',  label: 'Adm Pusat' },
   { value: 'admin',      label: 'Admin' },
   { value: 'superadmin', label: 'Superadmin' }
 ];
