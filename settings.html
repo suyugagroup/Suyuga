@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
@@ -22,6 +22,8 @@
       <button data-tab="salespartner">Sales ↔ Pelanggan</button>
       <button data-tab="permissions">Permissions</button>
       <button data-tab="company">Perusahaan</button>
+      <!-- v11.193 — awalan kode pelanggan per cabang (SQL/suyuga-33). -->
+      <button data-tab="branches">Cabang</button>
       <button data-tab="bank">Bank</button>
       <button data-tab="periods">Periode</button>
       <button data-tab="audit">Audit</button>
@@ -262,6 +264,35 @@
       </div>
     </section>
 
+    <!-- ==================== TAB CABANG (v11.193) ==================== -->
+    <!-- Awalan kode pelanggan + mode ketat/longgar per cabang
+         (RPC admin_set_branch_partner_prefix, SQL/suyuga-33-partner-cabang-kelola.sql). -->
+    <section id="tab-branches" class="tab-panel" style="display:none;">
+      <div class="card">
+        <h3 style="margin-top:0;font-size:16px;">Awalan Kode Pelanggan per Cabang</h3>
+        <p style="font-size:13px;color:#6b7280;margin-top:0;line-height:1.55;">
+          Pelanggan baru yang diinput Adm Cabang otomatis memakai awalan cabangnya
+          (mis. BGR03492). Atur di sini <b>awalan</b> dan <b>mode</b>-nya:
+        </p>
+        <ul style="font-size:13px;color:#374151;line-height:1.6;margin:0 0 10px 18px;padding:0;">
+          <li><b>Ketat</b> — Adm Cabang HANYA melihat pelanggan berawalan cabangnya.
+            Pelanggan lama yang belum berawalan cabang mana pun (mis. PVL…) akan
+            <b>hilang</b> dari dropdown pelanggan cabang itu.</li>
+          <li><b>Longgar</b> — pelanggan berawalan cabang LAIN disembunyikan, sisanya
+            (termasuk pelanggan lama) tetap boleh dipilih.</li>
+          <li>Awalan kosong = cabang tidak dibatasi.</li>
+        </ul>
+        <p style="font-size:12px;color:#6b7280;margin:0 0 12px;line-height:1.55;">
+          Awalan IW/AW milik pelanggan Pusat dan tidak bisa dipakai cabang.
+          Pelanggan Pusat yang sebenarnya milik cabang dipindahkan lewat
+          <b>Master → Partner → Edit → Pindah seri</b>; partner dobel digabung lewat
+          <b>Master → Partner → tab “Gabung Partner”</b> (superadmin).
+          Perubahan di sini langsung berlaku tanpa deploy ulang aplikasi.
+        </p>
+        <div id="branchPrefixList"></div>
+      </div>
+    </section>
+
     <!-- ==================== TAB BANK ==================== -->
     <section id="tab-bank" class="tab-panel" style="display:none;">
       <div class="card">
@@ -442,6 +473,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="./js/settings-page.js?v=11.190"></script>
+  <script type="module" src="./js/settings-page.js?v=11.193"></script>
 </body>
 </html>

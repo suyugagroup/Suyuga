@@ -1,6 +1,8 @@
 // js/partners.js
 import { supabase } from './supabase-client.js';
-import { suggestNextCode } from './code-seq.js?v=11.161.0';
+// v11.192 — suggestNextCode TIDAK lagi dipakai di sini: usulan kode partner
+// dihitung server (RPC suggest_partner_code). js/code-seq.js tetap dipakai
+// js/items.js untuk SKU item.
 
 // v11.77 — type 'both' = customer SEKALIGUS vendor (ada di production).
 // Halaman yang meminta 'customer' (Sales Order) atau 'vendor' (Hutang) WAJIB ikut
@@ -18,24 +20,30 @@ export async function listPartners(type = null) {
 }
 
 // ============================================================
-// v11.80 — KODE PARTNER OTOMATIS, AWALAN MENGIKUTI TIPE
+// v11.192 — KODE PARTNER OTOMATIS (ATURAN PEMILIK, 25-12-2026)
 // ============================================================
 // ATURAN PEMILIK PROYEK (jangan diubah tanpa persetujuan):
-//   customer    / buyer    -> awalan 'C'  (C001, C002, ...)
-//   vendor      / supplier -> awalan 'V'  (V001, V002, ...)
-//   both        (customer sekaligus vendor) -> ikut seri 'V' (tanpa awalan baru)
-//   third_party (pihak ketiga)              -> awalan 'T'  (T001, T002, ...)
-// Seri C, V, dan T berjalan TERPISAH (nomornya sendiri-sendiri).
+//   customer + adm_cabang   -> awalan CABANGNYA: BGR (Bogor), TGR (Tangerang),
+//                              BDG (Bandung) — branches.partner_code_prefix
+//   customer + Pusat / lain -> awalan 'IW' (Independent Workshop) atau
+//                              'AW' (Authorized Workshop)
+//   vendor / both           -> awalan 'V'  (V001, V002, ...)
+//   third_party             -> awalan 'T'  (T001, T002, ...)
+// Awalan 'C' untuk customer TIDAK dipakai lagi.
+//
+// Awalan + nomor urut dihitung SERVER lewat RPC suggest_partner_code
+// (SQL/suyuga-32-prefix-kode-pelanggan.sql) supaya aturannya satu sumber dan
+// tidak bisa diakali dari browser. Fungsi di bawah hanya pembungkus.
 const PARTNER_CODE_PREFIX = {
-  customer:    'C',
   vendor:      'V',
   both:        'V',
   third_party: 'T'
 };
 
-// Awalan kode untuk satu tipe partner. Tipe kosong/tak dikenal -> 'C'.
+// Awalan tetap untuk tipe NON-customer. Tipe customer -> null, karena
+// awalnya ditentukan server (prefix cabang utk adm_cabang, IW/AW utk Pusat).
 export function partnerCodePrefix(type) {
-  return PARTNER_CODE_PREFIX[String(type ?? '').trim()] || 'C';
+  return PARTNER_CODE_PREFIX[String(type ?? '').trim()] || null;
 }
 
 // Semua kode yang sudah dipakai, TERMASUK partner non-aktif. Penting: kalau
@@ -46,14 +54,37 @@ export async function listPartnerCodes() {
   return (data || []).map(r => r.code);
 }
 
-// Usulan kode berikutnya untuk tipe tertentu, mis.:
-//   suggestPartnerCode('customer')    -> 'C018' (dari C017)
-//   suggestPartnerCode('vendor')      -> 'V003' (dari V002)
-//   suggestPartnerCode('both')        -> 'V004' (ikut seri vendor)
-//   suggestPartnerCode('third_party') -> 'T002'
-export async function suggestPartnerCode(type = 'customer') {
-  const codes = await listPartnerCodes();
-  return suggestNextCode(codes, { prefix: partnerCodePrefix(type), width: 3 });
+// v11.192 — pemetaan pesan error RPC kode partner ke Bahasa Indonesia.
+function mapPartnerCodeError(error, fallback = 'Gagal membuat kode partner') {
+  const msg = String(error?.message || '');
+  if (error?.code === 'PGRST202' || /could not find the function|does not exist/i.test(msg)) {
+    return new Error('RPC suggest_partner_code belum ada di database. Jalankan '
+      + 'SQL/suyuga-32-prefix-kode-pelanggan.sql dulu.');
+  }
+  if (error?.code === '42501' || error?.code === 'P0001') {
+    return new Error(msg || 'Kode partner ditolak database.');
+  }
+  return error instanceof Error ? error : new Error(msg || fallback);
+}
+
+// Usulan kode berikutnya — DIHITUNG SERVER (RPC suggest_partner_code):
+//   suggestPartnerCode('customer')                    -> 'TGR03366' (adm_cabang Tangerang)
+//   suggestPartnerCode('customer', { prefix: 'AW' })  -> 'AW03299'  (pelanggan Pusat AW)
+//   suggestPartnerCode('customer', { prefix: 'IW' })  -> 'IW03727'  (pelanggan Pusat IW)
+//   suggestPartnerCode('vendor')                      -> 'V000009'
+//   suggestPartnerCode('both')                        -> 'V000010' (ikut seri vendor)
+//   suggestPartnerCode('third_party')                 -> 'T001'
+// opts.prefix KOSONG untuk customer = server yang memilih (adm_cabang ->
+// prefix cabangnya; role lain -> IW). Untuk vendor/both/third_party, prefix
+// diabaikan (V / V / T).
+export async function suggestPartnerCode(type = 'customer', opts = {}) {
+  const p_type = String(type ?? '').trim() || 'customer';
+  const p_prefix = String(opts?.prefix ?? '').trim().toUpperCase() || null;
+  const { data, error } = await supabase.rpc('suggest_partner_code', { p_type, p_prefix });
+  if (error) throw mapPartnerCodeError(error);
+  const code = String(data ?? '').trim();
+  if (!code) throw new Error('Server tidak mengembalikan usulan kode partner.');
+  return code;
 }
 
 // Cek kode sudah dipakai partner LAIN (tidak peka huruf besar/kecil).
@@ -71,15 +102,18 @@ export async function isPartnerCodeUsed(code, excludeId = null) {
 }
 
 // v11.80 — kalau `code` kosong, diisi OTOMATIS dengan nomor berurut yang belum
-// dipakai SESUAI TIPE partner (C/V/T). Kalau dua user menyimpan hampir
-// bersamaan sehingga terjadi bentrok UNIQUE (23505), kode dibuat ulang sekali
-// lalu disimpan lagi — sehingga partner tidak pernah tersimpan tanpa kode.
-export async function createPartner(p) {
+// dipakai SESUAI TIPE partner. v11.192: awalan + nomor dihitung server lewat
+// RPC suggest_partner_code (customer -> prefix cabang / IW / AW). Kalau dua
+// user menyimpan hampir bersamaan sehingga terjadi bentrok UNIQUE (23505),
+// kode dibuat ulang sekali lalu disimpan lagi — partner tidak pernah tersimpan
+// tanpa kode.
+// opts.prefix : khusus customer Pusat, 'IW' atau 'AW' (dari pilihan di form).
+export async function createPartner(p, opts = {}) {
   const payload = { ...p };
   let autoCode = false;
 
   if (!payload.code || !String(payload.code).trim()) {
-    payload.code = await suggestPartnerCode(payload.type);
+    payload.code = await suggestPartnerCode(payload.type, opts);
     autoCode = true;
   } else {
     payload.code = String(payload.code).trim();
@@ -88,7 +122,7 @@ export async function createPartner(p) {
   let { data, error } = await supabase.from('partners').insert(payload).select().single();
 
   if (error && autoCode && error.code === '23505') {
-    payload.code = await suggestPartnerCode(payload.type);   // daftar sudah memuat kode yang bentrok
+    payload.code = await suggestPartnerCode(payload.type, opts);   // daftar sudah memuat kode yang bentrok
     ({ data, error } = await supabase.from('partners').insert(payload).select().single());
   }
 
@@ -263,9 +297,10 @@ export async function deleteShipAddress(id) {
 //   * delete_partner memeriksa SELURUH foreign key ke partners(id) lewat
 //     pg_constraint, menolak dengan daftar "tabel (n baris)", lalu mengarsip.
 //
-// Menggabungkan dua partner yang sudah terpakai transaksi (memindahkan
-// partner_id) TIDAK dilakukan dari UI: itu mengubah dokumen/jurnal. Pola
-// yang dipakai: skrip sekali pakai dengan backup + log + rollback.
+// v11.193 — MENGGABUNGKAN dua partner yang sudah terpakai transaksi kini ADA
+// di UI: RPC merge_partners (SQL/suyuga-33-partner-cabang-kelola.sql) memindah
+// semua partner_id drop -> keep dalam SATU transaksi lalu mengarsipkan drop.
+// Superadmin saja (Master -> Partner -> tab "Gabung Partner").
 function mapPartnerError(error, fallback = 'Gagal menghapus partner') {
   const msg = String(error?.message || '');
   if (error?.code === 'PGRST202' || /could not find the function|does not exist/i.test(msg)) {
@@ -298,5 +333,63 @@ export async function deletePartner(id, alasan = null) {
     p_alasan: alasan && String(alasan).trim() ? String(alasan).trim() : null
   });
   if (error) throw mapPartnerError(error);
+  return data;
+}
+
+// ============================================================
+// v11.193 — PINDAH SERI KODE & GABUNG PARTNER DOBEL
+// (SQL/suyuga-33-partner-cabang-kelola.sql)
+// ============================================================
+// Aturan dan penomoran DIJAGA SERVER (tidak bisa diakali dari browser):
+//   admin_pindah_seri_partner : ganti seri kode partner (mis. pelanggan Pusat
+//                               IW/AW diberikan ke cabang -> BGR/TGR/BDG).
+//                               Nomor baru dihitung server, tidak pernah bentrok.
+//   partner_duplikat_list     : kelompok nama kembar (alat bantu gabung).
+//   merge_partners            : gabung drop -> keep dalam SATU transaksi.
+function mapPartnerKelolaError(error, fallback = 'Gagal memproses data partner') {
+  const msg = String(error?.message || '');
+  if (error?.code === 'PGRST202' || /could not find the function/i.test(msg)) {
+    return new Error('Fitur kelola partner (SQL/suyuga-33) belum ada di database. '
+      + 'Jalankan SQL/suyuga-33-partner-cabang-kelola.sql dulu.');
+  }
+  if (error?.code === '42501' || error?.code === 'P0001' || /permission denied/i.test(msg)) {
+    return new Error(msg || fallback);
+  }
+  return error instanceof Error ? error : new Error(msg || fallback);
+}
+
+// Pindah seri kode partner (admin/superadmin). prefix: awalan cabang
+// (BGR/TGR/BDG) atau IW/AW untuk customer, V untuk vendor/both, T untuk
+// pihak ketiga. Semua rujukan (SO, invoice, jurnal) TIDAK berubah.
+export async function pindahSeriPartner(partnerId, prefix) {
+  const { data, error } = await supabase.rpc('admin_pindah_seri_partner', {
+    p_partner_id: Number(partnerId),
+    p_prefix: String(prefix ?? '').trim().toUpperCase()
+  });
+  if (error) throw mapPartnerKelolaError(error, 'Gagal memindah seri kode partner');
+  return data;   // { partner_id, nama, prefix, kode_lama, kode_baru }
+}
+
+// Daftar kelompok partner bernama kembar (admin/superadmin).
+// limit = jumlah KELOMPOK yang diambil (bukan jumlah baris).
+// Hasil: [{ grup, partner_id, code, name, type, is_active, rujukan }]
+export async function partnerDuplikatList(limit = 50) {
+  const { data, error } = await supabase.rpc('partner_duplikat_list', {
+    p_limit: Number(limit) || 50
+  });
+  if (error) throw mapPartnerKelolaError(error, 'Gagal memuat daftar partner dobel');
+  return data || [];
+}
+
+// Gabung partner dobel (superadmin): semua rujukan `drop` dipindah ke `keep`,
+// kolom kosong `keep` diisi dari `drop`, lalu `drop` diarsipkan + dihapus.
+// Hasil: { ok, keep, drop, dipindah:[{kolom,tabel,jumlah}], kolom_diisi, arsip }
+export async function mergePartners(keepId, dropId, alasan = null) {
+  const { data, error } = await supabase.rpc('merge_partners', {
+    p_keep_id: Number(keepId),
+    p_drop_id: Number(dropId),
+    p_alasan: alasan && String(alasan).trim() ? String(alasan).trim() : null
+  });
+  if (error) throw mapPartnerKelolaError(error, 'Gagal menggabungkan partner');
   return data;
 }

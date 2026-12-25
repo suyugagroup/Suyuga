@@ -9,15 +9,21 @@
 //   - sales-order.html -> supervisor (juga admin/superadmin)
 //
 // ATURAN (jangan diubah tanpa konfirmasi pemilik):
-//   * Yang boleh menambah customer: admin, superadmin, finance, supervisor.
-//     Daftar ini CERMIN policy RLS "partners_insert" di
-//     SQL/SQL-v11.90-tambah-partner-finance-supervisor.sql (BAGIAN 2).
+//   * Yang boleh menambah customer: admin, superadmin, finance, supervisor,
+//     adm_cabang, adm_pusat. Daftar ini CERMIN policy RLS partners_insert* di
+//     SQL/suyuga-32-prefix-kode-pelanggan.sql (BAGIAN F) + SQL-v11.90.
 //     Kalau daftar di SQL diubah, ubah QUICK_ADD_ROLES di sini juga.
 //   * Role sales / kasir / gudang / viewer TIDAK melihat tombolnya.
 //   * EDIT & HAPUS partner tetap admin/superadmin lewat halaman Master.
 //
 // Lapisan: file ini page-helper (menyentuh DOM). Data tetap lewat data layer
-// js/partners.js — createPartner() sudah mengisi kode Cxxx otomatis.
+// js/partners.js — createPartner() meminta kode ke server (RPC
+// suggest_partner_code, suyuga-32).
+//
+// v11.192 — KODE PELANGGAN OTOMATIS IKUT ASAL (keputusan pemilik 25-12-2026):
+//   * adm_cabang  -> awalan cabangnya sendiri (BGR / TGR / BDG), tanpa pilihan.
+//   * role Pusat  -> user memilih jenis workshop: IW (Independent Workshop)
+//                    atau AW (Authorized Workshop). Awalan 'C' tidak dipakai lagi.
 //
 // v11.92 — modal juga memuat Contact person + Alamat 3 baris (semua opsional),
 //          mengikuti kolom baru partners.address2 / address3 / contact_person
@@ -26,11 +32,14 @@
 //          untuk cetak Invoice & DO; kosong = pakai kolom name.
 //          SQL/SQL-v11.92.3-partner-legal-name.sql
 
-import { createPartner } from './partners.js?v=11.177.0';
+import { createPartner } from './partners.js?v=11.193';
+import { myBranchPartnerPrefix } from './branches.js?v=11.193';
 
 // v11.190 — spv_finance ikut (policy partners_insert + psa_insert_role di
 // SQL/suyuga-30-supervisor-divisi.sql sudah memasukkan spv_finance).
-export const QUICK_ADD_ROLES = ['admin', 'superadmin', 'finance', 'spv_finance', 'supervisor'];
+// v11.192 — adm_cabang (cabang input pelanggan baru, kode berawalan cabangnya)
+//           + adm_pusat (pelanggan Pusat, kode IW/AW) ikut.
+export const QUICK_ADD_ROLES = ['admin', 'superadmin', 'finance', 'spv_finance', 'supervisor', 'adm_cabang', 'adm_pusat'];
 
 export function canQuickAddPartner(role) {
   return QUICK_ADD_ROLES.includes(String(role ?? '').trim().toLowerCase());
@@ -40,7 +49,10 @@ export function canQuickAddPartner(role) {
 // ELEMEN MODAL (dibuat sekali per halaman)
 // ============================================================
 const els = {};
-let handler = { onCreated: null, onToast: null };
+let handler = { onCreated: null, onToast: null, role: null };
+
+// v11.192 — role yang kode pelanggannya IKUT CABANG (tanpa pilihan workshop).
+const BRANCH_CODE_ROLES = ['adm_cabang'];
 
 function ensureModal() {
   if (els.overlay) return els;
@@ -51,11 +63,20 @@ function ensureModal() {
   wrap.innerHTML = `
     <div class="qa-dialog" role="dialog" aria-modal="true" aria-labelledby="qaPartnerTitle">
       <h3 id="qaPartnerTitle">Tambah Pelanggan Baru</h3>
-      <p class="qa-hint">Tipe otomatis <b>Customer</b>; kode pelanggan dibuat otomatis (Cxxx).</p>
+      <p class="qa-hint" id="qaCodeHint">Tipe otomatis <b>Customer</b>; kode pelanggan dibuat otomatis.</p>
       <form id="qaPartnerForm" autocomplete="off">
         <div class="form-row">
           <label for="qaName">Nama pelanggan <span style="color:#dc2626;">*</span></label>
           <input type="text" id="qaName" maxlength="150" required placeholder="Contoh: PT Sumber Makmur">
+        </div>
+        <!-- v11.192 — jenis workshop KHUSUS pelanggan Pusat (IW / AW).
+             Untuk adm_cabang baris ini disembunyikan: kode ikut cabangnya. -->
+        <div class="form-row" id="qaWorkshopRow" style="display:none;">
+          <label for="qaWorkshop">Jenis workshop (pelanggan Pusat) <span style="color:#dc2626;">*</span></label>
+          <select id="qaWorkshop">
+            <option value="IW">Independent Workshop (kode IW…)</option>
+            <option value="AW">Authorized Workshop (kode AW…)</option>
+          </select>
         </div>
         <!-- v11.92.3 — nama lengkap untuk Invoice/DO; kosong = pakai Nama di atas -->
         <div class="form-row">
@@ -100,6 +121,9 @@ function ensureModal() {
   els.overlay = wrap;
   els.form    = wrap.querySelector('#qaPartnerForm');
   els.name    = wrap.querySelector('#qaName');
+  els.codeHint    = wrap.querySelector('#qaCodeHint');     // v11.192
+  els.workshopRow = wrap.querySelector('#qaWorkshopRow');  // v11.192
+  els.workshop    = wrap.querySelector('#qaWorkshop');     // v11.192
   els.legal   = wrap.querySelector('#qaLegal');
   els.phone   = wrap.querySelector('#qaPhone');
   els.email   = wrap.querySelector('#qaEmail');
@@ -137,11 +161,42 @@ function setBusy(on) {
   els.cancel.disabled = on;
   els.save.textContent = on ? 'Menyimpan…' : 'Simpan Pelanggan';
 }
-function openModal() {
+// v11.192 — role cabang (adm_cabang) TIDAK memilih workshop: kode pelanggannya
+// otomatis berawalan cabang (BGR/TGR/BDG). Role Pusat memilih IW / AW.
+function isBranchCodeRole() {
+  return BRANCH_CODE_ROLES.includes(String(handler.role ?? '').trim().toLowerCase());
+}
+
+// Isi petunjuk + tampilkan/sembunyikan pilihan workshop sesuai role.
+async function siapkanPilihanKode() {
+  if (!els.workshopRow) return;
+  if (isBranchCodeRole()) {
+    els.workshopRow.style.display = 'none';
+    els.codeHint.innerHTML = 'Tipe otomatis <b>Customer</b>; kode pelanggan dibuat ' +
+      'otomatis dengan awalan cabang Anda.';
+    try {
+      const prefix = await myBranchPartnerPrefix();
+      if (prefix) {
+        els.codeHint.innerHTML = `Tipe otomatis <b>Customer</b>; kode pelanggan otomatis ` +
+          `berawalan <b>${prefix}</b> (cabang Anda).`;
+      }
+    } catch (e) {
+      console.warn('[partner-quick-add] gagal membaca prefix cabang:', e?.message || e);
+    }
+    return;
+  }
+  els.workshopRow.style.display = '';
+  els.codeHint.innerHTML = 'Tipe otomatis <b>Customer</b>. Pelanggan Pusat: pilih jenis ' +
+    'workshop — kode otomatis <b>IW</b> (Independent Workshop) atau <b>AW</b> ' +
+    '(Authorized Workshop).';
+}
+
+async function openModal() {
   els.form.reset();
   hideError();
   setBusy(false);
   els.overlay.classList.add('show');
+  await siapkanPilihanKode();
   setTimeout(() => els.name.focus(), 30);
 }
 function closeModal() {
@@ -152,6 +207,9 @@ function closeModal() {
 function explain(err) {
   const code = String(err?.code || '');
   const msg  = String(err?.message || err || '');
+  // v11.192 — pesan pagar kode pelanggan (trigger / RPC suyuga-32) diteruskan
+  // apa adanya supaya user tahu awalan yang diminta.
+  if (/berawalan|Awalan kode pelanggan|jenis workshop/i.test(msg)) return msg;
   if (/row-level security/i.test(msg)) {
     return 'Role Anda tidak berhak menambah pelanggan. Hubungi admin.';
   }
@@ -203,8 +261,12 @@ async function onSubmit(e) {
   if (addr2)   payload.address2       = addr2;
   if (addr3)   payload.address3       = addr3;
 
+  // v11.192 — awalan kode: adm_cabang -> null (server pakai prefix cabangnya),
+  // role Pusat -> pilihan jenis workshop (IW / AW). Server tetap memvalidasi.
+  const prefix = isBranchCodeRole() ? null : (els.workshop ? els.workshop.value : 'IW');
+
   try {
-    const created = await createPartner(payload);
+    const created = await createPartner(payload, { prefix });
     closeModal();
     if (handler.onToast) {
       handler.onToast(`Pelanggan "${created.name}" tersimpan (kode ${created.code || '—'})`);
@@ -237,7 +299,7 @@ export function mountQuickAddPartner({ button, role, onCreated = null, onToast =
   if (!button) return false;
   if (!canQuickAddPartner(role)) { button.style.display = 'none'; return false; }
 
-  handler = { onCreated, onToast };
+  handler = { onCreated, onToast, role: String(role ?? '').trim().toLowerCase() };
   button.style.display = 'inline-block';
   button.addEventListener('click', () => {
     ensureModal();

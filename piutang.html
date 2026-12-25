@@ -95,6 +95,8 @@
           <input type="date" id="fTo" class="input" title="Sampai tanggal (dev date)">
           <button type="button" class="btn btn-secondary" id="fResetBtn" style="padding:8px 14px;font-size:13px;">Reset</button>
           <!-- v11.90 — finance boleh menambah pelanggan baru (js/partner-quick-add.js).
+               v11.192 — adm_cabang (kode berawalan cabangnya) & adm_pusat (kode IW/AW) ikut;
+               lihat SQL/suyuga-32-prefix-kode-pelanggan.sql.
                Disembunyikan otomatis untuk role yang tidak berhak. -->
           <button type="button" class="btn btn-secondary" id="addPartnerBtn"
                   style="display:none;padding:8px 14px;font-size:13px;">+ Pelanggan Baru</button>
@@ -431,6 +433,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="./js/piutang-page.js?v=11.190"></script>
+  <script type="module" src="./js/piutang-page.js?v=11.193"></script>
 </body>
 </html>

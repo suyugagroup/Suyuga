@@ -7,8 +7,12 @@ import {
   listPartners, createPartner, updatePartner, suggestPartnerCode, isPartnerCodeUsed,
   listShipAddresses, createShipAddress, updateShipAddress,
   setShipAddressActive, deleteShipAddress,
-  getPartnerUsage, deletePartner
-} from './partners.js?v=11.177.0';
+  getPartnerUsage, deletePartner,
+  // v11.193 — kelola seri kode + gabung partner dobel (SQL/suyuga-33)
+  pindahSeriPartner, partnerDuplikatList, mergePartners
+} from './partners.js?v=11.193';
+// v11.193 — awalan pelanggan cabang (pilihan seri kode di form Partner).
+import { listBranches } from './branches.js?v=11.193';
 import { listItems, createItem, updateItemDetail,
          suggestItemSku, suggestItemSkuOptions, isItemSkuUsed,
          listItemPackagings, saveItemPackaging, setItemPackagingActive,
@@ -18,10 +22,10 @@ import { hasPermission } from './permissions.js';
 
 // Penanda build untuk mendeteksi cache browser basi setelah deploy.
 // Kalau di console masih muncul versi lama, halaman masih dari cache.
-document.body.dataset.build = '11.177';
-console.log('[master] build v11.177 — v11.177: superadmin bisa MEMERIKSA pemakaian partner '
-  + 'dan MENGHAPUS partner yang belum dipakai (RPC partner_usage / delete_partner, '
-  + 'suyuga-16); tombol "Hapus" ada di Daftar Partner & kartu profil partner.');
+document.body.dataset.build = '11.193';
+console.log('[master] build v11.193 — v11.193: pindah seri kode partner (pelanggan Pusat '
+  + 'IW/AW bisa diberikan ke seri cabang BGR/TGR/BDG lewat Edit -> Pindah seri) + tab '
+  + '"Gabung Partner" untuk superadmin menggabungkan partner dobel (SQL/suyuga-33).');
 
 function toast(msg, isError = false) {
   const el = document.getElementById('toast');
@@ -103,7 +107,8 @@ const state = {
   packagings: [],          // cache kemasan item tsb (dari RPC list_item_packagings)
   editingPackId: null,     // kemasan yang sedang diubah di form kartu
   canDeleteItem: false,    // v11.132 — izin inventory.item.delete (rincian pemakaian)
-  salesCategories: null    // cache kategori katalog sales (nama kategori per id)
+  salesCategories: null,   // cache kategori katalog sales (nama kategori per id)
+  dupLoaded: false         // v11.193 — tab "Gabung Partner" sudah dimuat
 };
 
 const canEdit = () =>
@@ -127,13 +132,24 @@ const isSuperadmin = () =>
 
   const tabs = document.querySelectorAll('.tabs button');
   tabs.forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       tabs.forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       document.querySelectorAll('.tab-panel').forEach(p => p.style.display = 'none');
       document.getElementById('tab-' + btn.dataset.tab).style.display = 'block';
+
+      // v11.193 — tab "Gabung Partner" dimuat saat pertama dibuka (superadmin).
+      if (btn.dataset.tab === 'gabung' && !state.dupLoaded) {
+        state.dupLoaded = true;
+        await renderPartnerDup();
+      }
     });
   });
+
+  // v11.193 — tab "Gabung Partner" HANYA untuk superadmin (RPC merge_partners
+  // & partner_duplikat_list menjaga dirinya sendiri di database).
+  const btnGabung = document.getElementById('tabBtnGabung');
+  if (btnGabung) btnGabung.style.display = isSuperadmin() ? '' : 'none';
 
   // v11.55.0 — hak edit nama item (admin+, key inventory.item.edit dari SQL-v11.28)
   state.canEditItem = await hasPermission('inventory.item.edit');
@@ -195,6 +211,13 @@ const isSuperadmin = () =>
   const shipCloseBtn = document.getElementById('shipAddrCloseBtn');
   if (shipCloseBtn) shipCloseBtn.addEventListener('click', closeShipAddresses);
 
+  // v11.193 — pindah seri kode partner (form Edit Partner) + muat ulang daftar
+  // partner dobel (tab "Gabung Partner", superadmin). Dijaga: HTML lama cache.
+  const seriBtn = document.getElementById('partnerSeriBtn');
+  if (seriBtn) seriBtn.addEventListener('click', onPindahSeriPartner);
+  const dupReloadBtn = document.getElementById('dupReloadBtn');
+  if (dupReloadBtn) dupReloadBtn.addEventListener('click', () => renderPartnerDup());
+
   // v11.132 — kartu profil (drawer kanan). Elemennya dijaga: kalau browser
   // masih menyajikan master.html lama, halaman tidak ikut rusak.
   const pfCloseBtn = document.getElementById('profileCloseBtn');
@@ -215,17 +238,47 @@ const isSuperadmin = () =>
   await prefillPartnerCode();
   await prefillItemSku();
 
-  // v11.80.1 - ganti Tipe partner -> kode usulan ikut berubah (C / V / T).
-  document.getElementById('form-partner').type.addEventListener('change', () => {
+  // v11.80.1 - ganti Tipe partner -> kode usulan ikut berubah (V / T / IW-AW).
+  // v11.192 — baris "Jenis workshop" hanya tampil untuk Tipe = Customer, dan
+  // ganti jenis workshop -> usulan kode ikut berubah (IW… / AW…).
+  const partnerForm = document.getElementById('form-partner');
+  partnerForm.type.addEventListener('change', () => {
+    syncPartnerWorkshopRow();
     prefillPartnerCode(true);
   });
+  if (partnerForm.workshop) {
+    partnerForm.workshop.addEventListener('change', () => {
+      prefillPartnerCode(true);
+    });
+  }
+  syncPartnerWorkshopRow();
 })();
 
 // ============================================================
 // v11.80 — KODE OTOMATIS PARTNER & SKU ITEM
 // ============================================================
+// v11.192 — awalan kode pelanggan PUSAT: IW (Independent Workshop) atau AW
+// (Authorized Workshop), dipilih di form Partner. Halaman Master hanya untuk
+// admin/superadmin, jadi tidak ada pilihan prefix cabang di sini.
+function partnerWorkshopPrefix() {
+  const f = document.getElementById('form-partner');
+  const w = f && f.workshop ? String(f.workshop.value || '').trim().toUpperCase() : '';
+  return w === 'AW' ? 'AW' : 'IW';
+}
+
+// Pilihan jenis workshop hanya relevan untuk Tipe = Customer.
+function syncPartnerWorkshopRow() {
+  const f = document.getElementById('form-partner');
+  if (!f || !f.workshop) return;
+  const row = f.workshop.closest('.form-row');
+  const isCustomer = String(f.type.value || '') === 'customer';
+  if (row) row.style.display = isCustomer ? '' : 'none';
+}
+
 // Mengisi kotak input dengan usulan kode berikutnya. Nilainya tetap BISA
 // diubah manual; pengecekan bentrok dilakukan lagi saat Simpan.
+// v11.192 — usulan dihitung SERVER (RPC suggest_partner_code): pelanggan =
+// prefix cabang (adm_cabang) / IW-AW (Pusat), vendor & both = V, pihak ketiga = T.
 async function prefillPartnerCode(force = false) {
   if (state.editingPartnerId) return;
   const f = document.getElementById('form-partner');
@@ -235,7 +288,9 @@ async function prefillPartnerCode(force = false) {
   // diganti (force=true dipakai saat Tipe partner diubah).
   if (!force && current && current !== state.suggestedPartnerCode) return;
   try {
-    const code = await suggestPartnerCode(f.type.value);
+    const isCustomer = String(f.type.value || '') === 'customer';
+    const code = await suggestPartnerCode(f.type.value,
+      isCustomer ? { prefix: partnerWorkshopPrefix() } : {});
     f.code.value = code;
     state.suggestedPartnerCode = code;
     f.code.placeholder = 'otomatis';
@@ -506,6 +561,7 @@ async function startEditPartner(id) {
     f.code.value = p.code || '';
     f.name.value = p.name || '';
     f.type.value = p.type || '';
+    syncPartnerWorkshopRow();     // v11.192 — baris jenis workshop ikut Tipe
     f.phone.value = p.phone || '';
     f.email.value = p.email || '';
     // v11.92 — alamat 3 baris + contact person (opsional).
@@ -525,12 +581,17 @@ async function startEditPartner(id) {
     // yang belum dipakai supaya saat disimpan langsung punya kode.
     if (!f.code.value) {
       try {
-        f.code.value = await suggestPartnerCode(f.type.value);
+        // v11.192 — prefix dihitung server: IW/AW untuk pelanggan Pusat.
+        f.code.value = await suggestPartnerCode(f.type.value,
+          String(f.type.value || '') === 'customer' ? { prefix: partnerWorkshopPrefix() } : {});
         state.suggestedPartnerCode = f.code.value;
       } catch (e) {
         console.warn('[master] gagal membuat kode partner otomatis:', e?.message || e);
       }
     }
+
+    // v11.193 — pilih seri kode tujuan (pindah awalan) untuk partner ini.
+    await showPartnerSeriRow(p);
 
     f.scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (err) {
@@ -544,6 +605,8 @@ function cancelEditPartner() {
   f.reset();
   document.getElementById('partnerSubmitBtn').textContent = 'Simpan Partner';
   document.getElementById('partnerCancelBtn').style.display = 'none';
+  syncPartnerWorkshopRow();     // v11.192 — Tipe kosong -> baris workshop sembunyi
+  hidePartnerSeriRow();         // v11.193 — baris "Pindah seri" ikut sembunyi
   prefillPartnerCode(true);     // v11.80.1 - kode otomatis berikutnya
   toast('Edit dibatalkan');
 }
@@ -574,8 +637,10 @@ async function onSubmitPartner(e) {
 
     // v11.80 — kode WAJIB ada dan tidak boleh sama dengan partner lain.
     // Kalau kotak kode dikosongkan manual, diisi ulang otomatis (bukan NULL).
+    // v11.192 — prefix pelanggan Pusat mengikuti pilihan jenis workshop (IW/AW).
     if (!payload.code) {
-      payload.code = await suggestPartnerCode(payload.type);
+      payload.code = await suggestPartnerCode(payload.type,
+        payload.type === 'customer' ? { prefix: partnerWorkshopPrefix() } : {});
       f.code.value = payload.code;
     }
     if (await isPartnerCodeUsed(payload.code, state.editingPartnerId)) {
@@ -596,6 +661,8 @@ async function onSubmitPartner(e) {
     f.reset();
     document.getElementById('partnerSubmitBtn').textContent = 'Simpan Partner';
     document.getElementById('partnerCancelBtn').style.display = 'none';
+    syncPartnerWorkshopRow();         // v11.192
+    hidePartnerSeriRow();             // v11.193
     await renderPartners();
     await prefillPartnerCode(true);   // v11.80.1 — siapkan kode untuk partner berikutnya
   } catch (err) {
@@ -1825,5 +1892,281 @@ async function onDeletePartner(partnerId, btn) {
     toast('Gagal hapus partner: ' + (err.message || err), true);
   } finally {
     if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = teksAsli; }
+  }
+}
+
+// ============================================================
+// v11.193 — PINDAH SERI KODE PARTNER (SQL/suyuga-33-partner-cabang-kelola.sql)
+// ============================================================
+// Pelanggan Pusat (IW/AW) yang sebenarnya milik cabang bisa DIBERIKAN ke seri
+// cabang (BGR/TGR/BDG), dan awalan yang salah bisa diperbaiki. Kode baru
+// dihitung SERVER (RPC admin_pindah_seri_partner) -> tidak pernah bentrok.
+// Yang berubah hanya partners.code; SO, invoice, dan jurnal TIDAK tersentuh.
+let branchSeriCache = null;   // [{ prefix, name }] awalan cabang (dimuat sekali)
+
+async function seriPrefixOptions(type) {
+  const t = String(type || '').trim();
+  if (t === 'vendor' || t === 'both') {
+    return [{ value: 'V', label: 'V — seri vendor' }];
+  }
+  if (t === 'third_party') {
+    return [{ value: 'T', label: 'T — seri pihak ketiga' }];
+  }
+  if (branchSeriCache === null) {
+    try {
+      const rows = await listBranches();
+      branchSeriCache = rows
+        .map(b => ({
+          prefix: String(b.partner_code_prefix || '').trim().toUpperCase(),
+          name: b.name || b.code || ''
+        }))
+        .filter(x => x.prefix);
+    } catch (err) {
+      console.warn('[master] gagal memuat awalan cabang:', err?.message || err);
+      branchSeriCache = [];
+    }
+  }
+  return branchSeriCache
+    .map(x => ({ value: x.prefix, label: `${x.prefix} — cabang ${x.name}` }))
+    .concat([
+      { value: 'IW', label: 'IW — pelanggan Pusat (Independent Workshop)' },
+      { value: 'AW', label: 'AW — pelanggan Pusat (Authorized Workshop)' }
+    ]);
+}
+
+// Tampilkan baris "Seri kode" saat MENGEDIT partner (admin/superadmin).
+async function showPartnerSeriRow(p) {
+  const row = document.getElementById('partnerSeriRow');
+  const sel = document.getElementById('partnerSeriPrefix');
+  if (!row || !sel) return;
+  if (!canEdit() || !p) { row.style.display = 'none'; return; }
+
+  const opts = await seriPrefixOptions(p.type);
+  if (!opts.length) { row.style.display = 'none'; return; }
+
+  const kode = String(p.code || '').trim().toUpperCase();
+  sel.innerHTML = opts
+    .map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+
+  // Default: awalan LAIN dari awalan kode sekarang (kalau ada), supaya klik
+  // "Pindah seri" langsung memberi usulan yang masuk akal.
+  const sekarang = opts.find(o => kode.startsWith(o.value)
+    && /^\d+$/.test(kode.slice(o.value.length)));
+  if (sekarang) {
+    const lain = opts.find(o => o.value !== sekarang.value);
+    if (lain) sel.value = lain.value;
+  }
+  row.style.display = '';
+}
+
+function hidePartnerSeriRow() {
+  const row = document.getElementById('partnerSeriRow');
+  if (row) row.style.display = 'none';
+}
+
+async function onPindahSeriPartner() {
+  const id = state.editingPartnerId;
+  if (!id) return;
+  if (!canEdit()) { toast('Pindah seri kode hanya untuk admin/superadmin', true); return; }
+
+  const sel = document.getElementById('partnerSeriPrefix');
+  const btn = document.getElementById('partnerSeriBtn');
+  if (!sel) return;
+  const prefix = String(sel.value || '').trim().toUpperCase();
+  if (!prefix) return;
+
+  const p = state.partners.find(x => Number(x.id) === Number(id));
+  const label = p ? `${p.code || '—'} — ${p.name}` : `id ${id}`;
+
+  const ok = confirm(
+    `Pindah seri kode partner ${label} ke awalan ${prefix}?\n\n` +
+    `Kode baru dihitung server (nomor urut berikutnya di seri ${prefix}) sehingga ` +
+    `tidak pernah bentrok.\n` +
+    `Dokumen (SO, invoice, jurnal) TIDAK berubah — hanya kode partner.`
+  );
+  if (!ok) return;
+
+  if (btn) { btn.disabled = true; btn.textContent = 'Memindah...'; }
+  try {
+    const res = await pindahSeriPartner(id, prefix);
+    const f = document.getElementById('form-partner');
+    if (f && f.code && res?.kode_baru) f.code.value = res.kode_baru;
+    state.suggestedPartnerCode = '';
+    toast(`✓ Kode ${res?.kode_lama || '—'} → ${res?.kode_baru || '—'}`);
+    await renderPartners();
+    await showPartnerSeriRow({ ...(p || {}), code: res?.kode_baru || (p && p.code) });
+  } catch (err) {
+    toast('Gagal pindah seri: ' + (err.message || err), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Pindah seri'; }
+  }
+}
+
+// ============================================================
+// v11.193 — GABUNG PARTNER DOBEL (SQL/suyuga-33, SUPERADMIN SAJA)
+// ============================================================
+// `partner_duplikat_list` mengelompokkan partner bernama mirip (spasi, huruf
+// besar/kecil, awalan PT/CV/UD/PD/FA/TBK/Toko diabaikan). Di tiap kelompok
+// operator memilih SATU partner dipertahankan (keep) dan SATU dibuang (drop),
+// lalu `merge_partners` memindahkan semua rujukan + mengarsipkan drop.
+async function renderPartnerDup() {
+  const wrap = document.getElementById('dupPartnerList');
+  if (!wrap) return;
+
+  if (!isSuperadmin()) {
+    wrap.innerHTML = '<div style="color:#b91c1c;font-size:13px;">Gabung partner hanya bisa dibuka superadmin.</div>';
+    return;
+  }
+  wrap.innerHTML = '<div style="color:#9ca3af;font-size:13px;">Memuat daftar partner dobel...</div>';
+
+  let rows = [];
+  try {
+    rows = await partnerDuplikatList(50);
+  } catch (err) {
+    wrap.innerHTML = `<div style="color:#b91c1c;font-size:13px;">${esc(err.message || err)}</div>`;
+    return;
+  }
+  if (!rows.length) {
+    wrap.innerHTML = '<div style="color:#059669;font-size:13px;">Tidak ada partner bernama kembar.</div>';
+    return;
+  }
+
+  // Kelompokkan per `grup` (urutan server: kelompok terbesar dulu).
+  const groups = [];
+  const urut = new Map();
+  rows.forEach(r => {
+    const k = String(r.grup || '');
+    if (!urut.has(k)) { urut.set(k, groups.length); groups.push({ grup: k, items: [] }); }
+    groups[urut.get(k)].items.push(r);
+  });
+
+  wrap.innerHTML = groups.map((g, gi) => {
+    const items = g.items.slice().sort((a, b) => Number(b.rujukan || 0) - Number(a.rujukan || 0));
+    return `
+      <div class="card" style="margin-bottom:12px;border:1px solid #e5e7eb;" data-dup-group="${gi}">
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px;">
+          Kelompok ${gi + 1} — <span style="font-family:monospace;">${esc(g.grup)}</span>
+          <span style="font-weight:400;color:#6b7280;">(${items.length} partner)</span>
+        </div>
+        <div class="table-wrap">
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+            <thead>
+              <tr style="background:#f9fafb;">
+                <th style="padding:6px;text-align:left;">Kode</th>
+                <th style="padding:6px;text-align:left;">Nama</th>
+                <th style="padding:6px;text-align:left;">Tipe</th>
+                <th style="padding:6px;text-align:right;">Rujukan</th>
+                <th style="padding:6px;text-align:center;">Aktif</th>
+                <th style="padding:6px;text-align:center;">Pertahankan</th>
+                <th style="padding:6px;text-align:center;">Buang</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${items.map(it => {
+                const info = `data-code="${esc(it.code || '')}" data-name="${esc(it.name || '')}" data-rujukan="${Number(it.rujukan || 0)}"`;
+                return `
+                <tr style="border-bottom:1px solid #eef0f3;">
+                  <td style="padding:6px;font-family:monospace;">${esc(it.code || '—')}</td>
+                  <td style="padding:6px;">${esc(it.name || '—')}</td>
+                  <td style="padding:6px;">${esc(PARTNER_TYPE_LABEL[it.type] || it.type || '—')}</td>
+                  <td style="padding:6px;text-align:right;">${Number(it.rujukan || 0).toLocaleString('id-ID')}</td>
+                  <td style="padding:6px;text-align:center;">${it.is_active === false ? '—' : '✓'}</td>
+                  <td style="padding:6px;text-align:center;">
+                    <input type="radio" name="dupKeep-${gi}" value="${it.partner_id}" ${info}
+                           title="Pertahankan partner ini (kode &amp; riwayatnya dipakai)">
+                  </td>
+                  <td style="padding:6px;text-align:center;">
+                    <input type="radio" name="dupDrop-${gi}" value="${it.partner_id}" ${info}
+                           title="Buang partner ini (semua rujukannya dipindah ke yang dipertahankan)">
+                  </td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+          <input type="text" class="input" style="flex:1;min-width:200px;" maxlength="120"
+                 data-dup-alasan="${gi}" placeholder="Alasan (opsional), mis. dobel input dari Zahir">
+          <button type="button" class="btn btn-danger btn-sm" data-dup-merge="${gi}">Gabung</button>
+        </div>
+      </div>`;
+  }).join('');
+
+  wrap.querySelectorAll('[data-dup-merge]').forEach(btn => {
+    btn.addEventListener('click', () => onMergePartners(btn.dataset.dupMerge, btn));
+  });
+
+}
+
+// Gabungkan pasangan keep/drop pada satu kelompok (superadmin).
+async function onMergePartners(gi, btn) {
+  if (!isSuperadmin()) { toast('Gabung partner hanya untuk superadmin', true); return; }
+  const wrap = document.getElementById('dupPartnerList');
+  if (!wrap) return;
+
+  const keepEl = wrap.querySelector(`input[name="dupKeep-${gi}"]:checked`);
+  const dropEl = wrap.querySelector(`input[name="dupDrop-${gi}"]:checked`);
+  if (!keepEl || !dropEl) {
+    toast('Pilih SATU partner yang dipertahankan dan SATU yang dibuang', true);
+    return;
+  }
+  const keepId = Number(keepEl.value);
+  const dropId = Number(dropEl.value);
+  if (keepId === dropId) {
+    toast('Partner yang dipertahankan dan yang dibuang tidak boleh sama', true);
+    return;
+  }
+
+  const alasanEl = wrap.querySelector(`[data-dup-alasan="${gi}"]`);
+  const alasan = alasanEl ? String(alasanEl.value || '').trim() : '';
+
+  const kodeKeep = keepEl.dataset.code || '—';
+  const namaKeep = keepEl.dataset.name || '—';
+  const kodeDrop = dropEl.dataset.code || '—';
+  const namaDrop = dropEl.dataset.name || '—';
+  const rujDrop = Number(dropEl.dataset.rujukan || 0).toLocaleString('id-ID');
+
+  const ok = confirm(
+    'Gabung partner dobel?\n\n' +
+    `DIPERTAHANKAN : ${kodeKeep} — ${namaKeep}\n` +
+    `DIBUANG       : ${kodeDrop} — ${namaDrop} (${rujDrop} rujukan)\n\n` +
+    'Semua dokumen & tautan milik partner yang DIBUANG dipindah ke partner yang ' +
+    'DIPERTAHANKAN, kolom kosong diisi, lalu partner yang dibuang diarsipkan dan ' +
+    'dihapus.\n\nTindakan ini tidak bisa diurungkan dari aplikasi.'
+  );
+  if (!ok) return;
+
+  if (btn) { btn.disabled = true; btn.textContent = 'Menggabung...'; }
+  try {
+    const res = await mergePartners(keepId, dropId, alasan || null);
+    const pindah = Array.isArray(res?.dipindah) ? res.dipindah : [];
+    const diisi = Array.isArray(res?.kolom_diisi) ? res.kolom_diisi : [];
+    const totalBaris = pindah.reduce((s, x) => s + Number(x?.jumlah || 0), 0);
+
+    const hasil = document.getElementById('dupPartnerResult');
+    if (hasil) {
+      hasil.innerHTML = `
+        <div style="font-size:12.5px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:10px 12px;line-height:1.6;">
+          <div style="font-weight:600;color:#065f46;margin-bottom:4px;">
+            ✓ ${esc(res?.drop?.code || kodeDrop)} digabung ke ${esc(res?.keep?.code || kodeKeep)}
+          </div>
+          <div>${totalBaris.toLocaleString('id-ID')} baris rujukan dipindah
+            (${pindah.length} kolom tabel).</div>
+          ${pindah.length ? `<div style="color:#374151;font-family:monospace;font-size:11.5px;margin-top:4px;">
+            ${pindah.map(x => `${esc(x.tabel)}.${esc(x.kolom)}: ${Number(x.jumlah || 0).toLocaleString('id-ID')}`).join(' · ')}
+          </div>` : ''}
+          ${diisi.length ? `<div style="margin-top:4px;">Kolom yang diisi dari partner lama:
+            <b>${diisi.map(d => esc(d)).join(', ')}</b></div>` : ''}
+        </div>`;
+    } else {
+      alert(`Partner ${res?.drop?.code || kodeDrop} digabung ke ${res?.keep?.code || kodeKeep}.`);
+    }
+
+    toast(`✓ ${res?.drop?.code || kodeDrop} → ${res?.keep?.code || kodeKeep}`);
+    await renderPartners();
+    await renderPartnerDup();
+  } catch (err) {
+    toast('Gagal menggabung: ' + (err.message || err), true);
+    if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = 'Gabung'; }
   }
 }

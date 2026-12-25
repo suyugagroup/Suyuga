@@ -4,7 +4,7 @@ import { renderNav, requirePageAccess, tampilCatatanCabang } from './access.js';
 import { hasPermission } from './permissions.js';
 // v11.93.1 — data layer partner juga dipakai untuk daftar LOKASI PENGIRIMAN
 // (partner_ship_addresses); versi impor disamakan dengan js/master.js.
-import { listPartners, listShipAddresses } from './partners.js?v=11.177.0';
+import { listPartners, listShipAddresses } from './partners.js?v=11.193';
 import { listItems } from './items.js';
 // v11.88 — panel "Kelola Pelanggan & Relasi Sales" sudah pindah ke
 // Pengaturan → tab "Sales ↔ Pelanggan"; di halaman ini hanya dipakai untuk
@@ -13,7 +13,7 @@ import { listSalesPartnerLinks } from './sales-partners.js';
 // v11.189 — master cabang untuk dropdown "Cabang" (khusus role adm_pusat;
 // SQL/suyuga-28-adm-pusat.sql). setSOBranch diimpor dinamis (lihat
 // simpanCabangSO) mengikuti pola setSOShipAddress.
-import { listBranches } from './branches.js?v=11.189';
+import { listBranches, myPartnerCodeFilter } from './branches.js?v=11.193';
 import {
   createSO, editSO, submitSO, cancelSO, getSO, listSOs, getPriceForItem
 } from './sales-order.js';
@@ -25,7 +25,7 @@ import {
 import { supabase } from './supabase-client.js';
 // v11.90 — form mini "Tambah Pelanggan Baru" (supervisor & admin/superadmin;
 // role sales TIDAK melihatnya karena belum diizinkan menambah partner).
-import { mountQuickAddPartner } from './partner-quick-add.js?v=11.190';
+import { mountQuickAddPartner } from './partner-quick-add.js?v=11.193';
 // v11.169 — format tanggal tampilan: dd-mmm-yyyy (js/date-format.js)
 import { fmtTglMmm } from './date-format.js?v=11.175';
 
@@ -90,7 +90,7 @@ import { fmtTglMmm } from './date-format.js?v=11.175';
 // v11.189 — Adm Pusat (adm_pusat): dropdown CABANG di form SO. SO Pusat =
 // tanpa cabang (branch_id NULL); cabang dipilih per SO. Batas hak tetap di
 // server (RPC set_so_branch + trigger trg_sales_orders_set_branch).
-const BUILD = 'v11.190';
+const BUILD = 'v11.193';
 document.body.dataset.build = BUILD;
 console.log('[sales-order-page] build', BUILD);
 
@@ -331,7 +331,7 @@ function updatePackHint(tr) {
   await renderNav(document.getElementById('mainNav'), 'sales-order');
 
   // v11.183 — label cabang untuk role Adm Cabang (batas data di RLS + RPC)
-  await tampilCatatanCabang('branchNote', state.role);
+  await tampilCatatanCabang('branchNote', state.role, { pelanggan: true });
 
   state.perms.create = await hasPermission('sales.order.create');
   state.perms.edit   = await hasPermission('sales.order.edit');
@@ -474,6 +474,23 @@ async function loadMaster() {
     const rel = await listSalesPartnerLinks(session.user.id);
     const allowed = new Set(rel.map(r => r.partner_id));
     visiblePartners = parts.filter(p => allowed.has(p.id));
+  } else if (state.role === 'adm_cabang') {
+    // v11.191 — adm cabang hanya melihat pelanggan CABANGNYA (awalan kode).
+    // v11.192 — aturan diambil dari server (RPC my_partner_code_filter):
+    //   mode KETAT  (Bogor BGR / Tangerang TGR) -> hanya pelanggan berawalan
+    //               prefix cabangnya sendiri.
+    //   mode LONGGAR (Bandung BDG) -> pelanggan berawalan cabang LAIN
+    //               disembunyikan; sisanya (pelanggan lama yang belum berawalan
+    //               BDG) tetap boleh, supaya dropdown Bandung tidak kosong.
+    // null = tidak dibatasi (cabang belum dipetakan / RPC belum ada).
+    // RPC create/edit_sales_order memagari hal yang sama di server.
+    const filter = await myPartnerCodeFilter();
+    if (filter) {
+      const kode = (p) => String(p.code ?? '').trim().toUpperCase();
+      visiblePartners = filter.strict
+        ? parts.filter(p => kode(p).startsWith(filter.prefix))
+        : parts.filter(p => !filter.otherPrefixes.some(x => kode(p).startsWith(x)));
+    }
   }
   state.partners = visiblePartners;
   state.partnersById = Object.fromEntries(visiblePartners.map(p => [String(p.id), p]));
@@ -1682,7 +1699,10 @@ async function onEdit(soId) {
     if (String(f.partner_id.value) !== String(so.partner_id)) {
       const opt = document.createElement('option');
       opt.value = String(so.partner_id);
-      opt.textContent = `${so.partners?.name || `#${so.partner_id}`} (di luar relasi)`;
+      opt.textContent = `${so.partners?.name || `#${so.partner_id}`}` +
+        (state.role === 'adm_cabang'
+          ? ' (di luar daftar cabang — tidak bisa disimpan)'   // v11.191
+          : ' (di luar relasi)');
       f.partner_id.appendChild(opt);
       f.partner_id.value = String(so.partner_id);
     }

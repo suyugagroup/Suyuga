@@ -1,10 +1,10 @@
-﻿// js/reports.js
+// js/reports.js
 import { supabase } from './supabase-client.js';
 import {
   listBankCoaAccounts, PLAFON_RK_CODES, isPlafonRk, plafonUsage
 } from './bank-accounts.js';
 // v11.182 — ringkasan kas per cabang (tabel branches, SQL/suyuga-18-adm-cabang.sql)
-import { kasCabangSummary } from './branches.js?v=11.189';
+import { kasCabangSummary } from './branches.js?v=11.193';
 
 // ============================================================
 // DASHBOARD BALANCES

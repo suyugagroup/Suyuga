@@ -39,7 +39,9 @@
               <option value="">— pilih pelanggan —</option>
             </select>
             <!-- v11.90 — tambah pelanggan tanpa membuka Master
-                 (admin/superadmin/finance/supervisor; js/partner-quick-add.js) -->
+                 (admin/superadmin/finance/spv_finance/supervisor; js/partner-quick-add.js)
+                 v11.192 — adm_cabang (kode otomatis berawalan cabangnya) dan adm_pusat
+                 (kode IW/AW) ikut boleh; lihat SQL/suyuga-32-prefix-kode-pelanggan.sql. -->
             <button type="button" class="btn btn-secondary" id="addPartnerBtn"
                     style="display:none;margin-top:6px;padding:6px 10px;font-size:12px;">+ Pelanggan Baru</button>
           </div>
@@ -409,6 +411,6 @@
     }
   </style>
 
-  <script type="module" src="./js/sales-order-page.js?v=11.190"></script>
+  <script type="module" src="./js/sales-order-page.js?v=11.193"></script>
 </body>
 </html>

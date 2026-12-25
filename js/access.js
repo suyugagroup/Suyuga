@@ -2,6 +2,8 @@
 import { getCurrentRole, checkSessionState } from './auth.js';
 import { supabase } from './supabase-client.js';
 import { hasPermission, preloadPermissions } from './permissions.js';
+// v11.191 — awalan kode pelanggan cabang (SQL/suyuga-31-prefix-pelanggan-cabang.sql)
+import { myPartnerCodeFilter } from './branches.js?v=11.193';
 
 // ============================================================
 // BANNER GANGGUAN KONEKSI (DNS / offline / server mati)
@@ -130,9 +132,12 @@ function escHtml(s) {
  * Hanya untuk role 'adm_cabang'; role lain elemen dibiarkan tersembunyi.
  * v11.189 — role 'adm_pusat' (Adm Pusat): catatan bahwa data Pusat + semua
  * cabang ditampilkan (SQL/suyuga-28-adm-pusat.sql).
+ * v11.191 — opsi { pelanggan: true } (halaman Sales Order): catatan daftar
+ * pelanggan dibatasi awalan kode cabang (branches.partner_code_prefix:
+ * BGR = Bogor, TGR = Tangerang; cabang belum dipetakan -> semua pelanggan).
  * @returns {Promise<{id:number,code:string,name:string}|null>}
  */
-export async function tampilCatatanCabang(elId, role = null) {
+export async function tampilCatatanCabang(elId, role = null, opsi = {}) {
   const el = document.getElementById(elId);
   if (!el) return null;
   const r = role || await getCurrentRole();
@@ -152,8 +157,29 @@ export async function tampilCatatanCabang(elId, role = null) {
     el.style.display = 'block';
     return null;
   }
+  let extra = '';
+  if (opsi && opsi.pelanggan) {
+    // v11.192 — aturan dari server (RPC my_partner_code_filter):
+    //   mode KETAT  (Bogor BGR / Tangerang TGR) -> hanya pelanggan berawalan cabangnya.
+    //   mode LONGGAR (Bandung BDG) -> pelanggan cabang lain disembunyikan, sisanya boleh.
+    const f = await myPartnerCodeFilter();
+    if (f && f.strict) {
+      extra = ` Daftar pelanggan di form Sales Order dibatasi ke pelanggan cabang ini` +
+        ` (kode pelanggan berawalan <b>${escHtml(f.prefix)}</b>); pelanggan cabang lain tidak ditampilkan.` +
+        ` Pelanggan baru yang Anda input otomatis memakai awalan <b>${escHtml(f.prefix)}</b>.`;
+    } else if (f) {
+      const lain = f.otherPrefixes.length ? f.otherPrefixes.map(x => `<b>${escHtml(x)}</b>`).join(', ') : 'cabang lain';
+      extra = ` Pelanggan milik cabang lain (kode berawalan ${lain}) tidak ditampilkan.` +
+        ` Pelanggan baru yang Anda input otomatis berawalan <b>${escHtml(f.prefix)}</b>.` +
+        ` Pelanggan lama yang belum berawalan <b>${escHtml(f.prefix)}</b> masih tampil sampai` +
+        ` datanya dipetakan ke kode <b>${escHtml(f.prefix)}</b>.`;
+    } else {
+      extra = ' Pemisahan pelanggan per cabang belum tersedia untuk cabang ini (kode pelanggannya' +
+        ' belum punya awalan khusus), jadi semua pelanggan masih tampil di daftar.';
+    }
+  }
   el.innerHTML = `Cabang Anda: <b>${escHtml(b.name)}</b>. ` +
-    'Data yang tampil di halaman ini hanya milik cabang tersebut.';
+    'Data yang tampil di halaman ini hanya milik cabang tersebut.' + extra;
   el.style.display = 'block';
   return b;
 }

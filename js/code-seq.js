@@ -7,12 +7,12 @@
 //     dipakai lapisan data (js/partners.js, js/items.js) dan mudah diuji.
 //   * Cara kerja: baca SEMUA kode yang sudah ada (termasuk data non-aktif),
 //     pakai awalan yang DIMINTA pemanggil (opts.prefix), lalu usulkan nomor
-//     terakhir + 1 dengan lebar digit yang sama (C001 -> C002).
-//     Aturan awalan partner (WAJIB, jangan diubah tanpa persetujuan pemilik):
-//       type 'customer'    -> C  (customer / buyer)
-//       type 'vendor'      -> V  (vendor / supplier)
-//       type 'both'        -> V  (ikut seri vendor; tidak dibuat awalan baru)
-//       type 'third_party' -> T  (pihak ketiga)
+//     terakhir + 1 dengan lebar digit yang sama (SKU-001 -> SKU-002).
+//     v11.192 — KODE PARTNER TIDAK LAGI DIHITUNG DI SINI: awalan + nomor
+//     partner (customer = prefix cabang BGR/TGR/BDG atau IW/AW, vendor/both = V,
+//     third_party = T) dihitung server lewat RPC suggest_partner_code
+//     (SQL/suyuga-32-prefix-kode-pelanggan.sql). File ini sekarang dipakai
+//     js/items.js untuk SKU item.
 //     Item (SKU) tidak punya awalan tetap: kalau opts.prefix tidak diisi,
 //     dipakai awalan yang paling banyak muncul (SKU-050 -> SKU-051).
 //   * Kode yang sudah terpakai (termasuk beda huruf besar/kecil) dilewati,

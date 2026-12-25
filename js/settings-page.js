@@ -5,7 +5,9 @@ import { renderNav, requirePageAccess } from './access.js';
 import { SETTING_DEFS, getAllSettings, updateSetting } from './settings.js';
 import { listUsers, createUser, updateUser, deleteUser, resetUserPassword, setUserBranch, AVAILABLE_ROLES } from './users.js?v=11.190';
 // v11.183 — daftar cabang (SQL/suyuga-18-adm-cabang.sql)
-import { listBranches } from './branches.js?v=11.189';
+// v11.193 — adminSetBranchPartnerPrefix (SQL/suyuga-33): awalan pelanggan
+// + mode ketat/longgar per cabang di tab "Cabang".
+import { listBranches, adminSetBranchPartnerPrefix } from './branches.js?v=11.193';
 import { initPermissionsTab } from './permissions-page.js?v=11.190';
 import { listLockedPeriods, lockPeriod, unlockPeriod, checkPeriodLocked } from './periods.js';
 import { getCompanyProfile, updateCompanyProfile } from './company.js';
@@ -199,6 +201,7 @@ let permissionsLoaded = false;
 let companyLoaded = false;
 let bankLoaded = false;
 let periodsLoaded = false;
+let branchPrefixLoaded = false;   // v11.193 — tab Cabang (awalan pelanggan)
 let companyPerms = { view: false, manage: false };
 let bankPerms = { view: false, manage: false };
 let bankEditId = null;
@@ -236,6 +239,12 @@ let bankEditId = null;
       if (btn.dataset.tab === 'company' && !companyLoaded) {
         companyLoaded = true;
         await renderCompany();
+      }
+
+      // v11.193 — tab Cabang: awalan kode pelanggan per cabang (SQL/suyuga-33).
+      if (btn.dataset.tab === 'branches' && !branchPrefixLoaded) {
+        branchPrefixLoaded = true;
+        await renderBranchPrefixList();
       }
 
       if (btn.dataset.tab === 'bank' && !bankLoaded) {
@@ -1230,5 +1239,141 @@ function attachLockPeriodForm() {
       btn.disabled = false;
       btn.textContent = '🔒 Kunci Periode';
     }
+  });
+}
+
+// ============================================================
+// TAB CABANG — v11.193 AWALAN KODE PELANGGAN PER CABANG
+// ============================================================
+// SQL/suyuga-33-partner-cabang-kelola.sql (RPC admin_set_branch_partner_prefix,
+// admin/superadmin saja). Yang diatur: branches.partner_code_prefix (2-4 huruf
+// besar, mis. BGR) + branches.partner_prefix_strict (ketat/longgar).
+// Perubahan LANGSUNG berlaku (RLS, RPC create/edit_sales_order, dropdown
+// pelanggan adm_cabang) tanpa deploy ulang aplikasi.
+async function renderBranchPrefixList() {
+  const wrap = document.getElementById('branchPrefixList');
+  if (!wrap) return;
+  wrap.innerHTML = '<div style="color:#9ca3af;font-size:13px;">Memuat...</div>';
+
+  let list = [];
+  try {
+    list = await listBranches();
+  } catch (err) {
+    wrap.innerHTML = `<div style="color:#b91c1c;font-size:13px;">${esc(err.message || err)}</div>`;
+    return;
+  }
+  if (!list.length) {
+    wrap.innerHTML = '<div style="color:#9ca3af;font-size:13px;">Belum ada cabang (SQL/suyuga-18 belum dijalankan).</div>';
+    return;
+  }
+
+  wrap.innerHTML = `
+    <div class="table-wrap">
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead>
+          <tr style="background:#f9fafb;">
+            <th style="padding:8px;text-align:left;">Kode</th>
+            <th style="padding:8px;text-align:left;">Cabang</th>
+            <th style="padding:8px;text-align:left;">Awalan Pelanggan</th>
+            <th style="padding:8px;text-align:left;">Mode</th>
+            <th style="padding:8px;text-align:center;">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(b => {
+            const prefix = String(b.partner_code_prefix || '').trim().toUpperCase();
+            const ketat = b.partner_prefix_strict !== false;
+            return `
+            <tr style="border-bottom:1px solid #eef0f3;">
+              <td style="padding:8px;font-family:monospace;">${esc(b.code || '—')}</td>
+              <td style="padding:8px;">${esc(b.name || '—')}${b.is_active === false
+                ? ' <span style="color:#9ca3af;font-size:11px;">(nonaktif)</span>' : ''}</td>
+              <td style="padding:8px;">
+                <input type="text" maxlength="4" class="input" style="width:9ch;text-transform:uppercase;"
+                       data-prefix-input="${b.id}" value="${esc(prefix)}" placeholder="mis. BGR"
+                       title="2-4 huruf besar tanpa angka. Kosongkan = cabang tidak dibatasi.">
+              </td>
+              <td style="padding:8px;">
+                <select data-prefix-mode="${b.id}" ${prefix ? '' : 'disabled'}
+                        title="Ketat = hanya pelanggan berawalan cabang ini. Longgar = pelanggan cabang lain disembunyikan, sisanya boleh.">
+                  <option value="ketat" ${ketat ? 'selected' : ''}>Ketat</option>
+                  <option value="longgar" ${ketat ? '' : 'selected'}>Longgar</option>
+                </select>
+              </td>
+              <td style="padding:8px;text-align:center;">
+                <button type="button" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;"
+                        data-prefix-save="${b.id}">Simpan</button>
+              </td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div id="branchPrefixNote" style="font-size:12px;color:#6b7280;margin-top:10px;line-height:1.55;"></div>`;
+
+  const note = document.getElementById('branchPrefixNote');
+
+  // Mode hanya bisa dipilih bila awalan diisi (tanpa awalan = tidak dibatasi).
+  wrap.querySelectorAll('[data-prefix-input]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const id = inp.dataset.prefixInput;
+      const sel = wrap.querySelector(`[data-prefix-mode="${id}"]`);
+      if (sel) sel.disabled = !String(inp.value || '').trim();
+    });
+  });
+
+  wrap.querySelectorAll('[data-prefix-save]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.prefixSave;
+      const inp = wrap.querySelector(`[data-prefix-input="${id}"]`);
+      const sel = wrap.querySelector(`[data-prefix-mode="${id}"]`);
+      if (!inp) return;
+
+      const prefix = String(inp.value || '').trim().toUpperCase();
+      const strict = !sel || sel.value !== 'longgar';
+
+      if (prefix && !/^[A-Z]{2,4}$/.test(prefix)) {
+        toast('Awalan harus 2-4 huruf besar tanpa angka (mis. BGR)', true);
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = '...';
+      try {
+        const res = await adminSetBranchPartnerPrefix(Number(id), prefix || null, strict);
+        const cocok = Number(res?.pelanggan_cocok || 0).toLocaleString('id-ID');
+        const tanpa = Number(res?.pelanggan_tanpa_awalan || 0).toLocaleString('id-ID');
+        const nama = res?.name || res?.code || 'cabang';
+
+        toast(res?.prefix
+          ? `✓ Awalan ${res.prefix} (${res.strict ? 'ketat' : 'longgar'}) tersimpan`
+          : '✓ Cabang tidak dibatasi awalan');
+
+        inp.value = res?.prefix || '';
+        if (sel) {
+          sel.disabled = !res?.prefix;
+          sel.value = res?.strict === false ? 'longgar' : 'ketat';
+        }
+
+        if (note) {
+          const peringatan = (res?.prefix && res?.strict && Number(res?.pelanggan_tanpa_awalan || 0) > 0)
+            ? `<div style="color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:8px 10px;margin-top:6px;">
+                 Perhatian: mode <b>ketat</b> — ${tanpa} pelanggan aktif yang belum berawalan
+                 cabang mana pun akan HILANG dari dropdown pelanggan ${esc(nama)}.
+               </div>`
+            : '';
+          note.innerHTML = res?.prefix
+            ? `<div>Cabang <b>${esc(nama)}</b>: awalan <b>${esc(res.prefix)}</b>
+                 (${res.strict ? 'ketat' : 'longgar'}) — ${cocok} pelanggan aktif berawalan ini,
+                 ${tanpa} pelanggan aktif belum berawalan cabang mana pun.</div>${peringatan}`
+            : `<div>Cabang <b>${esc(nama)}</b> tidak dibatasi awalan — Adm Cabang melihat semua pelanggan.</div>`;
+        }
+      } catch (err) {
+        toast('Gagal: ' + (err.message || err), true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan';
+      }
+    });
   });
 }

@@ -20,6 +20,9 @@
       <button data-tab="coa" class="active">Chart of Accounts</button>
       <button data-tab="partner">Partner</button>
       <button data-tab="item">Item</button>
+      <!-- v11.193 — gabung partner dobel (SQL/suyuga-33), hanya superadmin.
+           Tombol disembunyikan oleh js/master.js bila role bukan superadmin. -->
+      <button data-tab="gabung" id="tabBtnGabung" style="display:none;">Gabung Partner</button>
     </div>
 
     <section id="tab-coa" class="tab-panel">
@@ -77,7 +80,7 @@
         <h3 style="margin-top:0;font-size:16px;">Tambah Partner</h3>
         <form id="form-partner" class="partner-form">
           <div class="grid">
-            <div class="form-row"><label>Kode <span style="font-weight:400;color:#6b7280;">(otomatis)</span></label><input name="code" style="width:6ch" placeholder="otomatis: C / V / T" title="Terisi otomatis mengikuti Tipe: Customer = C, Vendor/Both = V, Pihak Ketiga = T. Boleh diubah manual."></div>
+            <div class="form-row"><label>Kode <span style="font-weight:400;color:#6b7280;">(otomatis)</span></label><input name="code" style="width:8ch" placeholder="otomatis" title="Terisi otomatis oleh server: Customer Pusat = IW (Independent Workshop) / AW (Authorized Workshop) sesuai pilihan Jenis workshop; Customer cabang = awalan cabangnya (BGR/TGR/BDG, diisi dari form Sales Order); Vendor/Both = V; Pihak Ketiga = T. Boleh diubah manual."></div>
             <div class="form-row"><label>Nama</label><input name="name" style="width:23ch" placeholder="Nama partner" required></div>
             <!-- v11.92.3 — nama cetak: dipakai di Invoice & DO. Kalau kosong,
                  dokumen memakai kolom Nama di atas; dropdown tetap pakai Nama. -->
@@ -91,6 +94,29 @@
                 <option value="both">Customer &amp; Vendor (both)</option>
                 <option value="third_party">Pihak Ketiga</option>
               </select>
+            </div>
+            <!-- v11.192 — jenis workshop untuk pelanggan PUSAT: menentukan
+                 awalan kode IW (Independent Workshop) atau AW (Authorized
+                 Workshop). Hanya tampil saat Tipe = Customer. -->
+            <div class="form-row" id="partnerWorkshopRow" style="display:none;">
+              <label>Jenis workshop <span style="font-weight:400;color:#6b7280;">(pelanggan Pusat)</span></label>
+              <select name="workshop" style="width:30ch" title="Pelanggan Pusat: Independent Workshop = kode IW, Authorized Workshop = kode AW. Pelanggan cabang tidak diinput di sini (dibuat dari form Sales Order, kode ikut cabangnya).">
+                <option value="IW">Independent Workshop (IW)</option>
+                <option value="AW">Authorized Workshop (AW)</option>
+              </select>
+            </div>
+            <!-- v11.193 — pindah seri kode partner (SQL/suyuga-33): pelanggan
+                 Pusat (IW/AW) yang sebenarnya milik cabang bisa diberikan ke
+                 seri cabang (BGR/TGR/BDG), atau awalan yang salah diperbaiki.
+                 Hanya tampil saat MENGEDIT partner. -->
+            <div class="form-row" id="partnerSeriRow" style="display:none;">
+              <label>Seri kode <span style="font-weight:400;color:#6b7280;">(pindah awalan)</span></label>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <select id="partnerSeriPrefix" style="width:20ch"
+                        title="Pilih awalan tujuan lalu klik Pindah seri. Nomor urut baru dihitung server sehingga tidak pernah bentrok."></select>
+                <button type="button" class="btn btn-sm" id="partnerSeriBtn"
+                        title="Ganti awalan kode partner ini. Dokumen (SO, invoice, jurnal) TIDAK berubah — hanya kode partner.">Pindah seri</button>
+              </div>
             </div>
             <div class="form-row"><label>Telepon</label><input name="phone" style="width:23ch" placeholder="08xx"></div>
             <div class="form-row"><label>Email</label><input name="email" style="width:23ch" type="email"></div>
@@ -262,6 +288,36 @@
       </div>
     </section>
 
+    <!-- ==================== v11.193 TAB GABUNG PARTNER (superadmin) ==================== -->
+    <!-- Alat bantu memperbaiki partner dobel (SQL/suyuga-33-partner-cabang-kelola.sql):
+         partner_duplikat_list -> pilih yang dipertahankan -> merge_partners. -->
+    <section id="tab-gabung" class="tab-panel" style="display:none;">
+      <div class="card">
+        <h3 style="margin-top:0;font-size:16px;">Gabung Partner Dobel</h3>
+        <p style="font-size:13px;color:#6b7280;margin-top:0;line-height:1.55;">
+          Daftar di bawah dikelompokkan dari nama yang mirip (spasi, huruf besar/kecil,
+          dan awalan PT/CV/UD/PD/FA/TBK/Toko diabaikan). Di tiap kelompok pilih
+          <b>satu</b> partner yang dipertahankan dan <b>satu</b> partner yang dibuang;
+          partner yang dibuang digabung ke partner yang dipertahankan.
+        </p>
+        <ul style="font-size:12px;color:#374151;line-height:1.6;margin:0 0 10px 18px;padding:0;">
+          <li>Semua dokumen &amp; tautan (SO, invoice, jurnal, PO, pembelian, payment request,
+            lokasi pengiriman, relasi sales) milik partner yang dibuang <b>dipindah</b> ke
+            partner yang dipertahankan.</li>
+          <li>Kolom yang masih kosong di partner yang dipertahankan diisi dari partner yang dibuang.</li>
+          <li>Partner yang dibuang diarsipkan (partner_delete_log + audit) lalu dihapus.
+            Gagal di tengah = batal total (satu transaksi).</li>
+          <li>Pilih partner dengan <b>rujukan</b> terbanyak sebagai yang dipertahankan
+            supaya riwayatnya tetap di kode yang paling sering dipakai.</li>
+        </ul>
+        <div style="margin-bottom:10px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="dupReloadBtn">Muat ulang daftar</button>
+        </div>
+        <div id="dupPartnerResult" style="margin-bottom:10px;"></div>
+        <div id="dupPartnerList"></div>
+      </div>
+    </section>
+
   </div><!-- /.container -->
 
   <!-- ======================================================================
@@ -286,6 +342,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="./js/master.js?v=11.179"></script>
+  <script type="module" src="./js/master.js?v=11.193"></script>
 </body>
 </html>

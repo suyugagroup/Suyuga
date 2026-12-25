@@ -1,12 +1,12 @@
-﻿// js/dashboard-page.js
+// js/dashboard-page.js
 import './input-clear.js';
 import { requireAuth, logout } from './auth.js';
 import { renderNav, requirePageAccess } from './access.js';
 import { preloadPermissions, hasPermission } from './permissions.js';
-import { dashboardBalances, bankBalanceSummary, plafonRkHutang, kasBalanceSummary, kasGroupedSummary } from './reports.js?v=11.189';
+import { dashboardBalances, bankBalanceSummary, plafonRkHutang, kasBalanceSummary, kasGroupedSummary } from './reports.js?v=11.193';
 // v11.182 — dashboard khusus role adm_cabang (SQL/suyuga-18-adm-cabang.sql)
 // v11.189 — + pusatDashboard (role adm_pusat, SQL/suyuga-28-adm-pusat.sql)
-import { cabangDashboard, pusatDashboard } from './branches.js?v=11.189';
+import { cabangDashboard, pusatDashboard } from './branches.js?v=11.193';
 // v11.182 — format tanggal tampilan (js/date-format.js)
 import { fmtTgl } from './date-format.js?v=11.175';
 import { supabase } from './supabase-client.js';
