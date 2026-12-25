@@ -25,7 +25,7 @@ import {
 import { supabase } from './supabase-client.js';
 // v11.90 — form mini "Tambah Pelanggan Baru" (supervisor & admin/superadmin;
 // role sales TIDAK melihatnya karena belum diizinkan menambah partner).
-import { mountQuickAddPartner } from './partner-quick-add.js?v=11.177';
+import { mountQuickAddPartner } from './partner-quick-add.js?v=11.190';
 // v11.169 — format tanggal tampilan: dd-mmm-yyyy (js/date-format.js)
 import { fmtTglMmm } from './date-format.js?v=11.175';
 
@@ -90,7 +90,7 @@ import { fmtTglMmm } from './date-format.js?v=11.175';
 // v11.189 — Adm Pusat (adm_pusat): dropdown CABANG di form SO. SO Pusat =
 // tanpa cabang (branch_id NULL); cabang dipilih per SO. Batas hak tetap di
 // server (RPC set_so_branch + trigger trg_sales_orders_set_branch).
-const BUILD = 'v11.189';
+const BUILD = 'v11.190';
 document.body.dataset.build = BUILD;
 console.log('[sales-order-page] build', BUILD);
 

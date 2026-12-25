@@ -22,7 +22,7 @@ import { fmtTgl, fmtTglWaktu } from './date-format.js?v=11.175';
 // panel detail PO (termasuk DPP/PPN include PPN & kurs USD), tombol
 // Setujui/Tolak. Data dari RPC pembelian v11.71/v11.73 (js/purchase.js),
 // badge menu & tab dari get_approval_badges() (SQL/SQL-v11.167).
-const BUILD = 'v11.175';
+const BUILD = 'v11.190';
 document.body.dataset.build = BUILD;
 console.log('[approval-page] build', BUILD);
 
@@ -189,6 +189,19 @@ function isMyOwnPO(header) {
   const uid = String(myUserId);
   return String(header.created_by || '') === uid || String(header.submitted_by || '') === uid;
 }
+// v11.190 — Maker-checker SO (SQL/suyuga-30-supervisor-divisi.sql): pembuat SO
+// (sales_orders.sales_id) tidak boleh menyetujui SO-nya sendiri. Superadmin
+// tetap boleh (sama dengan approve_so di DB).
+function isMyOwnSO(so) {
+  if (!so || !myUserId) return false;
+  if (currentRole === 'superadmin') return false;
+  return String(so.sales_id || '') === String(myUserId);
+}
+// v11.190 — pemegang SLOT "finance" pada mode finance_and_supervisor.
+// spv_finance mengisi slot yang sama dengan role finance.
+function isFinanceSlotRole(role) {
+  return role === 'finance' || role === 'spv_finance';
+}
 
 let currentRole = null;
 let myUserId = null;    // id user login — aturan maker-checker PR & PO
@@ -340,13 +353,23 @@ async function renderList() {
         const needFinance = currentMode === 'finance_and_supervisor';
 
         let canApproveThis = false;
-        if (perms.approve) {
-          if (currentRole === 'finance' && needFinance && !financeApproved) canApproveThis = true;
-          if (currentRole !== 'finance' && !supervisorApproved) canApproveThis = true;
+        // v11.190 — maker-checker: SO buatan sendiri tidak bisa di-approve
+        // (kecuali superadmin). spv_finance mengisi slot "finance";
+        // spv_sales mengisi slot "supervisor".
+        const myOwnSo = isMyOwnSO(so);
+        if (perms.approve && !myOwnSo) {
+          if (isFinanceSlotRole(currentRole)) {
+            if (needFinance && !financeApproved) canApproveThis = true;
+          } else if (!supervisorApproved) {
+            canApproveThis = true;
+          }
         }
 
         if (canApproveThis) {
           buttons.push(`<button class="btn btn-primary" style="padding:6px 12px;font-size:12px;" data-approve="${so.id}">Approve</button>`);
+        }
+        if (myOwnSo && so.status === 'pending_approval') {
+          buttons.push('<span style="font-size:12px;color:#b45309;">Dibuat oleh Anda — tidak bisa menyetujui SO sendiri (maker-checker). Minta user lain menyetujui.</span>');
         }
         if (perms.reject) {
           buttons.push(`<button class="btn btn-danger" style="padding:6px 12px;font-size:12px;" data-reject="${so.id}">Reject</button>`);
@@ -589,6 +612,11 @@ async function onApprove(soId) {
   if (!perms.approve) { toast('Tidak ada akses approve', true); return; }
   // v11.124 — SO valas: approver harus sadar kurs yang dipakai jurnal.
   const so = soRows.find(r => Number(r.id) === Number(soId)) || {};
+  // v11.190 — maker-checker SO (juga dijaga di RPC approve_so).
+  if (isMyOwnSO(so)) {
+    toast('SO ini Anda buat sendiri — maker-checker: harus disetujui user lain.', true);
+    return;
+  }
   // v11.131 — SO tanpa PPN diberi catatan tambahan di dialog approval.
   // v11.137 — SO harga include PPN juga diberi catatan (DPP vs nilai dibayar).
   const catatanNonPpn = so.is_export

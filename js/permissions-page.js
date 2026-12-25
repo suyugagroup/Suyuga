@@ -3,7 +3,7 @@ import {
   listPermissions, listRolePermissions, setRolePermission,
   listUserPermissions, setUserPermission
 } from './permissions.js';
-import { listUsers } from './users.js?v=11.189';
+import { listUsers } from './users.js?v=11.190';
 import { getCurrentRole } from './auth.js';
 
 function toast(msg, isError = false) {
@@ -20,7 +20,11 @@ function esc(s) {
 
 // v11.182 — tambah adm_cabang (adm cabang)
 // v11.189 — tambah adm_pusat (adm pusat) — SQL/suyuga-28-adm-pusat.sql
-const ROLES = ['viewer','sales','kasir','gudang','finance','supervisor','adm_cabang','adm_pusat','admin','superadmin'];
+// v11.190 — tambah 3 supervisor per divisi (spv_gudang / spv_finance / spv_sales)
+//           — SQL/suyuga-30-supervisor-divisi.sql
+const ROLES = ['viewer','sales','kasir','gudang','finance','supervisor',
+               'spv_gudang','spv_finance','spv_sales',
+               'adm_cabang','adm_pusat','admin','superadmin'];
 
 // ============================================================
 // KUNCI "ADMIN ONLY" — samakan dengan fungsi public.is_admin_only_permission()
@@ -67,6 +71,16 @@ const ADM_CABANG_SO_PERMS = new Set(['sales.order.edit']);
 // 'sales.order.edit' (edit draft SO). Sama dengan SQL/suyuga-28-adm-pusat.sql
 // (public.trg_admin_only_permission_guard). Membatalkan SO TIDAK boleh.
 const ADM_PUSAT_SO_PERMS = new Set(['sales.order.edit']);
+// v11.190 — Supervisor per DIVISI (SQL/suyuga-30-supervisor-divisi.sql): masing
+// masing HANYA satu izin admin-only, sama persis dengan pengecualian di
+// public.trg_admin_only_permission_guard():
+//   spv_gudang  -> inventory.opname.approve    (eksekusi opname stok)
+//   spv_finance -> finance.cash_opname.execute (eksekusi opname kas & bank)
+//   spv_sales   -> sales.order.edit            (edit draft SO; RPC menolak non-draft)
+// Izin admin-only lain (cancel/void, jurnal edit/hapus, dll.) TETAP terkunci.
+const SPV_GUDANG_PERMS  = new Set(['inventory.opname.approve']);
+const SPV_FINANCE_PERMS = new Set(['finance.cash_opname.execute']);
+const SPV_SALES_PERMS   = new Set(['sales.order.edit']);
 
 // v11.166 — izin untuk fitur yang SUDAH DIHENTIKAN ("nama lain di dokumen
 // penjualan": alias di SO & Edit Nama di DO). Barisnya di tabel `permissions`
@@ -80,7 +94,10 @@ const isLockedForRole = (role, key) =>
   !(role === 'supervisor' && SUPERVISOR_SO_PERMS.has(key)) &&
   !(role === 'sales' && SALES_SO_PERMS.has(key)) &&
   !(role === 'adm_cabang' && ADM_CABANG_SO_PERMS.has(key)) &&
-  !(role === 'adm_pusat' && ADM_PUSAT_SO_PERMS.has(key));
+  !(role === 'adm_pusat' && ADM_PUSAT_SO_PERMS.has(key)) &&
+  !(role === 'spv_gudang' && SPV_GUDANG_PERMS.has(key)) &&
+  !(role === 'spv_finance' && SPV_FINANCE_PERMS.has(key)) &&
+  !(role === 'spv_sales' && SPV_SALES_PERMS.has(key));
 
 let permissions = [];
 let rolePermMap = {};   // { 'role|perm': true }

@@ -27,11 +27,11 @@
 //   * Teks Bahasa Indonesia, tanggal dd/mm/yyyy (aturan proyek).
 // ============================================================================
 
-import { updateUser, setUserEmail, AVAILABLE_ROLES } from './users.js?v=11.189';
+import { updateUser, setUserEmail, AVAILABLE_ROLES } from './users.js?v=11.190';
 // v11.169 — format tanggal tampilan: dd-mm-yyyy / dd-mm-yyyy HH:MM (js/date-format.js)
 import { fmtTgl, fmtTglWaktu } from './date-format.js?v=11.175';
 
-const BUILD = 'v11.175';
+const BUILD = 'v11.190';
 
 // v11.148 — EDIT PROFIL hanya untuk role ini (keputusan pemilik: "sementara
 // hanya admin yang bisa edit"). Server juga memeriksa hal yang sama di RPC
@@ -48,6 +48,10 @@ const ROLE_LABEL = {
   supervisor: 'Supervisor',
   adm_cabang: 'Adm Cabang',
   adm_pusat: 'Adm Pusat',     // v11.189 — SQL/suyuga-28-adm-pusat.sql
+  // v11.190 — supervisor per divisi (SQL/suyuga-30-supervisor-divisi.sql)
+  spv_gudang: 'Supervisor Gudang',
+  spv_finance: 'Supervisor Finance',
+  spv_sales: 'Supervisor Sales',
   admin: 'Admin',
   superadmin: 'Superadmin'
 };

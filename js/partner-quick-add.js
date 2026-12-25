@@ -28,7 +28,9 @@
 
 import { createPartner } from './partners.js?v=11.177.0';
 
-export const QUICK_ADD_ROLES = ['admin', 'superadmin', 'finance', 'supervisor'];
+// v11.190 — spv_finance ikut (policy partners_insert + psa_insert_role di
+// SQL/suyuga-30-supervisor-divisi.sql sudah memasukkan spv_finance).
+export const QUICK_ADD_ROLES = ['admin', 'superadmin', 'finance', 'spv_finance', 'supervisor'];
 
 export function canQuickAddPartner(role) {
   return QUICK_ADD_ROLES.includes(String(role ?? '').trim().toLowerCase());

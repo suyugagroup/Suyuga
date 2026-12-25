@@ -77,7 +77,13 @@ function toast(msg, isError = false) {
     cards.innerHTML = '<div style="color:#9ca3af;font-size:13px;">Memuat...</div>';
 
     if (role === 'gudang')            await renderGudangDashboard(cards);
+    // v11.190 — supervisor per divisi memakai dashboard divisinya
+    // (SQL/suyuga-30-supervisor-divisi.sql). spv_finance -> dashboard finance
+    // (cabang default di bawah), spv_gudang -> dashboard gudang, spv_sales ->
+    // dashboard sales TETAPI semua SO (bukan hanya SO miliknya).
+    else if (role === 'spv_gudang')   await renderGudangDashboard(cards);
     else if (role === 'sales')        await renderSalesDashboard(cards);
+    else if (role === 'spv_sales')    await renderSalesDashboard(cards, true);
     else if (role === 'kasir')        await renderKasirDashboard(cards);
     else if (role === 'adm_cabang')   await renderCabangDashboard(cards);
     else if (role === 'adm_pusat')    await renderPusatDashboard(cards);   // v11.189
@@ -165,14 +171,17 @@ async function renderGudangDashboard(container) {
 // ============================================================
 // SALES
 // ============================================================
-async function renderSalesDashboard(container) {
+async function renderSalesDashboard(container, allSo = false) {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('Session hilang');
 
-  const { data: sos, error } = await supabase
+  // v11.190 — spv_sales (allSo) melihat SEMUA SO satu divisi; role sales
+  // tetap hanya SO miliknya sendiri.
+  let soQ = supabase
     .from('sales_orders')
-    .select('id, status, grand_total, currency, exchange_rate, grand_total_idr, reject_reason')
-    .eq('sales_id', session.user.id);
+    .select('id, status, grand_total, currency, exchange_rate, grand_total_idr, reject_reason');
+  if (!allSo) soQ = soQ.eq('sales_id', session.user.id);
+  const { data: sos, error } = await soQ;
   if (error) throw error;
 
   const count = s => sos.filter(so => so.status === s).length;

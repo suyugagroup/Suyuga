@@ -3,10 +3,10 @@ import './input-clear.js';
 import { requireAuth, logout, getCurrentRole, LOGIN_EMAIL_DOMAIN } from './auth.js';
 import { renderNav, requirePageAccess } from './access.js';
 import { SETTING_DEFS, getAllSettings, updateSetting } from './settings.js';
-import { listUsers, createUser, updateUser, deleteUser, resetUserPassword, setUserBranch, AVAILABLE_ROLES } from './users.js?v=11.189';
+import { listUsers, createUser, updateUser, deleteUser, resetUserPassword, setUserBranch, AVAILABLE_ROLES } from './users.js?v=11.190';
 // v11.183 — daftar cabang (SQL/suyuga-18-adm-cabang.sql)
 import { listBranches } from './branches.js?v=11.189';
-import { initPermissionsTab } from './permissions-page.js?v=11.189';
+import { initPermissionsTab } from './permissions-page.js?v=11.190';
 import { listLockedPeriods, lockPeriod, unlockPeriod, checkPeriodLocked } from './periods.js';
 import { getCompanyProfile, updateCompanyProfile } from './company.js';
 import {

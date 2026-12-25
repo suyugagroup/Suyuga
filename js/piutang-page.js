@@ -10,11 +10,11 @@ import { agingPiutang } from './reports.js?v=11.189';
 // (SQL/suyuga-28-adm-pusat.sql; piutang per cabang + Piutang Pusat).
 import { listBranches } from './branches.js?v=11.189';
 // v11.90 — form mini "Tambah Pelanggan Baru" (finance & supervisor).
-import { mountQuickAddPartner } from './partner-quick-add.js?v=11.177';
+import { mountQuickAddPartner } from './partner-quick-add.js?v=11.190';
 
 // Penanda build: muncul di console + atribut <body data-build>.
 // Dipakai untuk memastikan browser TIDAK memuat versi lama dari cache.
-const BUILD = 'v11.189';
+const BUILD = 'v11.190';
 document.body.dataset.build = BUILD;
 console.info('[piutang-page] build ' + BUILD +
   ' — v11.90: tombol "+ Pelanggan Baru" (finance/supervisor; Master tetap admin)' +

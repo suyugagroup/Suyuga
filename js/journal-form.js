@@ -12,7 +12,7 @@ import {
   getJournal, updateJournal, reverseJournal, deleteJournal,
   pickHeaderCurrency, findPaymentJournalLinks
 } from './journals.js?v=11.113.1';
-import { getProfileDirectory } from './users.js?v=11.189';
+import { getProfileDirectory } from './users.js?v=11.190';
 import { supabase } from './supabase-client.js';
 // v11.169 — format tanggal tampilan: dd-mm-yyyy (lihat js/date-format.js)
 import { fmtTgl, tglKeIso } from './date-format.js?v=11.175';

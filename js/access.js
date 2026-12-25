@@ -210,6 +210,10 @@ async function defaultPageFor(role) {
   if (role === 'sales')  return 'sales-order';
   if (role === 'kasir')  return 'kasir';
   if (role === 'gudang') return 'inventory';
+  // v11.190 — supervisor per divisi mendarat di halaman divisinya
+  // (SQL/suyuga-30-supervisor-divisi.sql).
+  if (role === 'spv_sales')  return 'sales-order';
+  if (role === 'spv_gudang') return 'inventory';
   return 'dashboard';
 }
 
@@ -232,7 +236,12 @@ export async function renderNav(navEl, activePage = null) {
   const menuDefs = [
     { page: 'dashboard',   href: './dashboard.html',   label: 'Dashboard',    perm: 'dashboard.view' },
     { page: 'sales-order', href: './sales-order.html', label: 'Sales Order',  perm: 'sales.order.view' },
-    { page: 'approval',    href: './approval.html',    label: 'Approval',     perm: 'sales.order.approve' },
+    // v11.190 — menu Approval juga dibuka untuk pemegang izin APPROVE lain:
+    // spv_gudang tidak punya sales.order.approve tetapi punya
+    // purchase.order.approve (+ inventory.opname.approve) dan spv_finance
+    // punya finance.payment_request.approve (SQL/suyuga-30-supervisor-divisi.sql).
+    { page: 'approval',    href: './approval.html',    label: 'Approval',     perm: 'sales.order.approve',
+      permAny: ['purchase.order.approve', 'finance.payment_request.approve'] },
     { page: 'delivery',    href: './delivery.html',    label: 'Delivery',     perm: 'delivery.view' },
     { page: 'piutang',     href: './piutang.html',     label: 'Piutang',      perm: 'historical.view' },
     { page: 'pembelian',   href: './pembelian.html',   label: 'Pembelian',    perm: 'purchase.order.view' },  // ← v11.70
@@ -255,7 +264,13 @@ export async function renderNav(navEl, activePage = null) {
   const allowed = [];
   for (const m of menuDefs) {
     const pageOk = await canAccess(m.page, role);
-    const permOk = await hasPermission(m.perm);
+    let permOk = await hasPermission(m.perm);
+    // v11.190 — beberapa menu boleh dibuka oleh salah satu izin (permAny).
+    if (!permOk && Array.isArray(m.permAny)) {
+      for (const alt of m.permAny) {
+        if (await hasPermission(alt)) { permOk = true; break; }
+      }
+    }
     if (pageOk && permOk) allowed.push(m);
   }
 

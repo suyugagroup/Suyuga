@@ -220,6 +220,12 @@ export const AVAILABLE_ROLES = [
   // v11.189 — adm pusat: penjualan & piutang Pusat + boleh membantu semua
   // cabang (SQL/suyuga-28-adm-pusat.sql). Tanpa otoritas kas/bank/jurnal.
   { value: 'adm_pusat',  label: 'Adm Pusat' },
+  // v11.190 — supervisor per divisi (SQL/suyuga-30-supervisor-divisi.sql):
+  // seluruh izin role dasarnya + izin APPROVE transaksi divisinya; tetap
+  // maker-checker (tidak boleh menyetujui dokumen buatannya sendiri).
+  { value: 'spv_gudang',  label: 'Supervisor Gudang' },
+  { value: 'spv_finance', label: 'Supervisor Finance' },
+  { value: 'spv_sales',   label: 'Supervisor Sales' },
   { value: 'admin',      label: 'Admin' },
   { value: 'superadmin', label: 'Superadmin' }
 ];

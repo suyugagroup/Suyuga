@@ -408,6 +408,10 @@ const ROLE_LEVEL = {
   sales: 2, kasir: 2, gudang: 2,
   finance: 3,
   supervisor: 4,
+  // v11.190 — supervisor per divisi (SQL/suyuga-30-supervisor-divisi.sql):
+  // setara tingkat 'supervisor' HANYA untuk urutan tampilan; hak nyata tetap
+  // diatur role_permissions + page_access (role rendah, satu izin admin-only).
+  spv_gudang: 4, spv_finance: 4, spv_sales: 4,
   admin: 5,
   superadmin: 6
 };

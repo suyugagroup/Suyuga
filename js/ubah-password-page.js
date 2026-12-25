@@ -11,9 +11,9 @@ import {
   logout,
   PASSWORD_MIN_LENGTH,
   PASSWORD_MAX_LENGTH
-} from './auth.js?v=11.176.0';
+} from './auth.js?v=11.190';
 
-const BUILD = 'v11.176.0';
+const BUILD = 'v11.190';
 document.body.dataset.build = BUILD;
 
 const $ = (id) => document.getElementById(id);
